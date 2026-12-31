@@ -6,8 +6,10 @@ import { readFile } from "node:fs/promises";
 import type { WebhookSettlementStore } from "@off-r39x/application/payment-webhook";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { isDatabaseTemporaryFailure } from "../../packages/db/src/errors.ts";
 import {
   createOrderReleaseRepository,
+  createWebhookReceiptRepository,
   createWebhookSettlementRepository,
 } from "../../packages/db/src/index.ts";
 import { setOrderState } from "../harness/db/checkout-attempt-fixtures.ts";
@@ -218,13 +220,63 @@ describe("TC-REL-WHK-004-001 the conditional Receipt update of step 16 (REL-WHK-
     expect(await read(receipt.stripeEventId)).toEqual(before);
   });
 
-  it("TC-REL-WHK-004-001 a deadline that has passed starts nothing", async () => {
-    const receipt = await seedReceipt(admin, "cs_test_finalize3");
-    const before = await read(receipt.stripeEventId);
+  it("TC-REL-WHK-004-001 a deadline that has passed starts nothing, in every transaction of the Webhook", async () => {
+    const order = await seedConfirmationOrder(admin);
+    const receipt = await seedReceipt(admin, order.sessionId);
+    const session = await paidSessionOf(admin, order);
+    const before = await observeOne(admin, order);
+    const passed = { deadlineAt: performance.now() - 1 };
+    const input = { checkoutSessionId: order.sessionId, receipt };
+    const payment = session.payment as NonNullable<typeof session.payment>;
+    const unavailable = { status: "unavailable" };
+    expect(await store.readContext(order.sessionId, passed)).toEqual(unavailable);
+    expect(await store.confirm({ ...input, payment }, passed)).toEqual(unavailable);
     expect(
-      await store.finalize({ receipt, ...retry }, { deadlineAt: performance.now() - 1 }),
-    ).toEqual({ status: "unavailable" });
-    expect(await read(receipt.stripeEventId)).toEqual(before);
+      await store.recordCompletedReview({ ...input, condition: "SESSION_MODE_MISMATCH" }, passed),
+    ).toEqual(unavailable);
+    expect(await store.settleExpired({ ...input, observation: "EXPIRED_UNPAID" }, passed)).toEqual(
+      unavailable,
+    );
+    expect(await store.finalize({ receipt, ...retry }, passed)).toEqual(unavailable);
+    expect(await observeOne(admin, order)).toEqual(before);
+  });
+
+  it("TC-REL-WHK-004-001 the intake transactions end at the given deadline too: no Receipt is created or taken over", async () => {
+    const receipts = createWebhookReceiptRepository(pool);
+    const passed = { deadlineAt: performance.now() - 1 };
+    const id = "evt_syntheticdeadline1";
+    await expect(
+      receipts.resolve(
+        {
+          stripeEventId: id,
+          eventType: COMPLETED,
+          stripeObjectId: "cs_test_deadline1",
+          stripeAccountId: null,
+          livemode: false,
+          payloadSha256: new Uint8Array(32).fill(1),
+          canonicalSnapshot: {
+            event_id: id,
+            event_type: COMPLETED,
+            event_created: 1_893_455_995,
+            livemode: false,
+            object_type: "checkout.session",
+            object_id: "cs_test_deadline1",
+          },
+        } as never,
+        passed,
+      ),
+    ).rejects.toSatisfy(isDatabaseTemporaryFailure);
+    expect(await read(id)).toBeUndefined();
+    const old = await seedReceipt(admin, "cs_test_deadline2");
+    await admin.query(
+      "UPDATE app.webhook_receipts SET updated_at = now() - interval '1 minute' WHERE stripe_event_id = $1",
+      [old.stripeEventId],
+    );
+    const before = await read(old.stripeEventId);
+    await expect(receipts.takeOver(old.stripeEventId, passed)).rejects.toSatisfy(
+      isDatabaseTemporaryFailure,
+    );
+    expect(await read(old.stripeEventId)).toEqual(before);
   });
 });
 
@@ -281,6 +333,27 @@ describe("TC-REL-PAY-018-001 BINDING_NOT_ACTIVE (REL-PAY-018, REL-REC-021)", () 
       state: "REVIEW_REQUIRED",
       ...inconsistent(order, "BINDING_NOT_ACTIVE"),
     });
+  });
+
+  it("TC-REL-PAY-018-001 inactive only under the lock of the Review: the Case says BINDING_NOT_ACTIVE, not the condition that was read before", async () => {
+    const order = await seedConfirmationOrder(admin);
+    const receipt = await seedReceipt(admin, order.sessionId);
+    const { outcome } = await settleWith(
+      store,
+      lookupOf(
+        await paidSessionOf(admin, order, { amountTotal: 1 }),
+        async () => void (await deactivate(order)),
+      ),
+      settlementInput(order.sessionId, receipt, COMPLETED),
+    );
+    expect(outcome).toMatchObject({
+      receipt: "REVIEW_REQUIRED",
+      money: null,
+      reviews: [{ condition: "BINDING_NOT_ACTIVE" }],
+    });
+    const after = await observeOne(admin, order);
+    expect(after.orders[0]?.state).toBe("REVIEW_REQUIRED");
+    expect(after.cases.map((row) => row.details)).toEqual([{ condition: "BINDING_NOT_ACTIVE" }]);
   });
 
   it("TC-REL-PAY-018-001 inactive only after the read without a lock: the confirmation changes nothing and the Event comes back", async () => {
@@ -443,6 +516,21 @@ describe("TC-REL-REC-022-001 a payment that succeeded for an Order that ended un
       });
     });
 
+  it("TC-REL-REC-022-001 the Order is not terminal under the lock and no condition was found: nothing is recorded and the Receipt is untouched", async () => {
+    for (const state of ["AWAITING_PAYMENT", "CONFIRMED", "REVIEW_REQUIRED"] as const) {
+      const order = await seedConfirmationOrder(admin, { state });
+      const receipt = await seedReceipt(admin, order.sessionId);
+      const before = await observeOne(admin, order);
+      expect(
+        await store.recordCompletedReview(
+          { checkoutSessionId: order.sessionId, condition: null, receipt },
+          limits(),
+        ),
+      ).toEqual({ status: "state_changed" });
+      expect(await observeOne(admin, order)).toEqual(before);
+    }
+  });
+
   it("TC-REL-REC-022-001 an expired Event whose lookup proved the payment while the Order ended: the same Case", async () => {
     const order = await seedConfirmationOrder(admin);
     const receipt = await seedReceipt(admin, order.sessionId);
@@ -595,6 +683,23 @@ describe("TC-REL-PAY-019-003 the other rows of the expired table (REL-PAY-019, P
       await event(order, EXPIRED, { kind: "TEMPORARY_FAILURE" }),
       "STRIPE_TEMPORARY_FAILURE",
     );
+  });
+
+  it("TC-REL-PAY-019-003 paid, and the Order is CONFIRMED or REVIEW_REQUIRED under the lock: IGNORED without a Case", async () => {
+    for (const state of ["CONFIRMED", "REVIEW_REQUIRED"] as const) {
+      const order = await seedConfirmationOrder(admin, { state });
+      const receipt = await seedReceipt(admin, order.sessionId);
+      const before = await observeOne(admin, order);
+      expect(
+        await store.settleExpired(
+          { checkoutSessionId: order.sessionId, receipt, observation: "COMPLETE_PAID" },
+          limits(),
+        ),
+      ).toEqual({ status: "ignored" });
+      const after = await observeOne(admin, order);
+      expect(after.receipts.map((row) => row.state)).toEqual(["IGNORED"]);
+      expect({ ...after, receipts: [] }).toEqual({ ...before, receipts: [] });
+    }
   });
 
   it("TC-REL-PAY-019-003 the Order was confirmed while Stripe was asked: IGNORED, the confirmation stays", async () => {

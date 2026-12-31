@@ -61866,6 +61866,29 @@
       "critical": true
     },
     {
+      "test_case_id": "TC-CON-WHK-006",
+      "level": "Concurrency",
+      "suite": "db",
+      "upstream_rule_ids": ["REL-PAY-017", "REL-DB-002", "DB-PAY-008"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-WHK-001"],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17 database over verified TLS; the store runs as app_api_runtime; synthetic Orders, Bindings and Receipts written by the administrator (tests/harness/db/webhook-settlement-fixtures.ts); Stripe is a scripted lookup",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": ["Another Binding takes the PaymentIntent or the Charge between the check and the UPDATE"],
+      "expected_db_postconditions": [
+        "Rolled back without a Case; Receipt FAILED_RETRYABLE with DATABASE_CONSTRAINT_VIOLATION"
+      ],
+      "expected_provider_postconditions": ["One lookup"],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
       "test_case_id": "TC-REL-WHK-004-003",
       "level": "Concurrency",
       "suite": "db",

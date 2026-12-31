@@ -13,6 +13,7 @@ import {
 import {
   type ConfirmationOrder,
   goodsLine,
+  installBindingUpdateHook,
   type ReceiptRefLike,
   roomyOffering,
   runtimePool,
@@ -279,6 +280,50 @@ describe("TC-CON-WHK-005 an Event that arrives while the Payment Binding of its 
     expect(after.allocations[0]?.state).toBe("HELD");
     expect(after.cases).toEqual([]);
   });
+});
+
+describe("TC-CON-WHK-006 another Binding takes the PaymentIntent or the Charge between the check and the UPDATE of the confirmation (REL-PAY-017, REL-DB-002, DB-PAY-008)", () => {
+  for (const [column, field, lockKey] of [
+    ["stripe_payment_intent_id", "paymentIntentId", 41_401],
+    ["stripe_charge_id", "chargeId", 41_402],
+  ] as const)
+    it(`TC-CON-WHK-006 ${column}: rolled back as a consistency failure, and the Receipt is FAILED_RETRYABLE`, async () => {
+      const [order, other] = [
+        await seedConfirmationOrder(admin),
+        await seedConfirmationOrder(admin),
+      ];
+      const receipt = await seedReceipt(admin, order.sessionId);
+      const answer = await paidSessionOf(admin, order);
+      const before = await observeOne(admin, order);
+      const hook = await installBindingUpdateHook(admin, order.bindingId, column, lockKey);
+      const holder = new Client({ connectionString: url });
+      await holder.connect();
+      try {
+        await holder.query("BEGIN");
+        await holder.query("SELECT pg_advisory_xact_lock($1::bigint)", [lockKey]);
+        const running = send(order, COMPLETED, receipt, answer);
+        try {
+          await untilBlocked(admin, 1);
+          await admin.query(
+            `UPDATE app.payment_bindings SET ${column} = $2 WHERE id = $1::bigint`,
+            [other.bindingId, answer.payment?.[field]],
+          );
+        } finally {
+          await holder.query("COMMIT");
+        }
+        expect((await running).outcome).toEqual({
+          receipt: "FAILED_RETRYABLE",
+          errorCode: "DATABASE_CONSTRAINT_VIOLATION",
+        });
+        expect(await hook.fired()).toBe(1);
+      } finally {
+        await hook.remove();
+        await holder.end();
+      }
+      const after = await observeOne(admin, order);
+      expect({ ...after, receipts: [] }).toEqual({ ...before, receipts: [] });
+      expect(await receiptStates([receipt])).toEqual(["FAILED_RETRYABLE"]);
+    });
 });
 
 describe("TC-REL-WHK-004-003 the soft budget ends a business transaction that waits, and the Receipt is saved before the hard deadline (REL-WHK-004, SPEC-150 section 9)", () => {
