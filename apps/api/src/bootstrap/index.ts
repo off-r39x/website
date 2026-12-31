@@ -22,6 +22,7 @@ import {
   createFaqItemRepository,
   createOrderCancellationRepository,
   createOwnerOrderReadRepository,
+  createOwnerTicketQrRepository,
   createOwnerTicketReadRepository,
   createPrincipalRepository,
   createPublicContentRepository,
@@ -181,6 +182,11 @@ function assemble(config: ServerConfig, overrides: BootstrapOverrides) {
     purchaseEligibility: createPurchaseEligibilityRepository(database.pool),
     ownerOrders: createOwnerOrderReadRepository(database.pool),
     ownerTickets: createOwnerTicketReadRepository(database.pool),
+    // API-TKT-003: the keyring is the parsed Secret configuration (SEC-QR-006); nothing else reads it.
+    ownerTicketQr: {
+      store: createOwnerTicketQrRepository(database.pool),
+      keyring: config.qrKeyring,
+    },
     roleAssignments: createRoleAssignmentRepository(database.pool),
     faqItems: createFaqItemRepository(database.pool),
     announcementAdmin: createAnnouncementAdminRepository(database.pool),

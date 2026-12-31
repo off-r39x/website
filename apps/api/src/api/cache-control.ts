@@ -7,7 +7,7 @@ const PRIVATE_NO_STORE_OPERATIONS: ReadonlySet<string> = new Set(["API-PUR-ELG-0
 
 /**
  * SPEC-110 §31 (UCR-110-019), §30, §33, SEC-AUTH-013, SEC-WEB-009: the owner Order reads, the cancellation answer and
- * the owner Entry Ticket reads are `no-store, private, max-age=0` and carry `Pragma: no-cache`, whatever the status.
+ * the owner Entry Ticket reads, the QR included, are `no-store, private, max-age=0` and carry `Pragma: no-cache`, whatever the status.
  */
 const OWNER_DATA_OPERATIONS: ReadonlySet<string> = new Set([
   "API-ORD-001",
@@ -15,6 +15,7 @@ const OWNER_DATA_OPERATIONS: ReadonlySet<string> = new Set([
   "API-ORD-003",
   "API-TKT-001",
   "API-TKT-002",
+  "API-TKT-003",
 ]);
 
 // The early classification when it ran (a miss included), so the route is not matched again; otherwise looked up by
