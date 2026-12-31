@@ -8233,7 +8233,10 @@
         "TC-TST-SEED-006-023",
         "TC-TST-SEED-002-008",
         "TC-TST-SEED-002-010",
-        "TC-TST-SEED-006-024"
+        "TC-TST-SEED-006-024",
+        "TC-TST-SEED-003-035",
+        "TC-TST-SEED-003-036",
+        "TC-API-ADM-ENT-SALES-003-046"
       ],
       "notes": "implementation mapping only: decision order, four outcomes, exit codes 0/2/3, no repair after FAILED or UNKNOWN_RESULT; a connection whose peer stops answering is destroyed after the close wait, so the command exits; the first connection is acquired within the SPEC-150 temporary connection budget (3 attempts, 3 seconds, backoff included), else FAILED; a connection that succeeds after the budget is ended, not used; an authentication rejection (SQLSTATE class 28) is not retried; a connection failure seen at or after the end of the connection budget, measured on the monotonic clock, is the budget running out whatever it is, an authentication rejection included; a lowered statement timeout acknowledged at or after the transaction deadline sends no further statement"
     },
@@ -8334,16 +8337,19 @@
         "TC-TST-SEED-006-026",
         "TC-API-ADM-ENT-SALES-003-023",
         "TC-API-ADM-ENT-SALES-003-024",
-        "TC-API-ADM-ENT-SALES-003-016"
+        "TC-API-ADM-ENT-SALES-003-016",
+        "TC-API-ADM-ENT-SALES-003-046",
+        "TC-API-ADM-ENT-SALES-003-047"
       ],
-      "notes": "implementation mapping only: transaction advisory lock before the count; re-check on a new connection, under the migration lock, after an unknown COMMIT result, each re-check transaction within the transaction deadline, kept on the client too (a connection that stops answering is abandoned); the reconnect stays within 3 attempts and 3 seconds in total, each attempt bounded by what is left; the retries of the seed and of the re-check, and the retry after an uncommitted re-check (after a full jitter 55P03 backoff), stay within the attempts and elapsed budget, backoff included, each retried transaction running within what is left of the budget and a later SQLSTATE never extending a budget already applied; a COMMIT acknowledged at or after the wall clock of its transaction (the 8 s, or what is left of the retry budget), measured on the monotonic clock once the acknowledgement is seen, is an unknown result and is re-checked, never CREATED from the late acknowledgement; a ROLLBACK that ends a transaction whose verdict was reached before COMMIT, acknowledged at or after its wall clock (measured on the monotonic clock once the acknowledgement is seen), ends the transaction by its wall clock: the seed transaction is FAILED (TEMPORARY_FAILURE, DATABASE_TEMPORARY_FAILURE), never NOOP, and the re-check decides nothing (UNKNOWN_RESULT); likewise a transaction that failed is ended by its wall clock when, once it is rolled back or its connection is found gone, the deadline has passed (by the timer or on the monotonic clock), whatever the error: the seed transaction is FAILED (TEMPORARY_FAILURE, DATABASE_TEMPORARY_FAILURE), not a constraint rejection and not retried, and the re-check decides nothing; PR-L2-6 (G3 DB / G10 concurrency, synthetic evidence; G8 not executed): API-ADM-ENT-SALES-003 takes the same advisory lock before the Offering row lock when the body has a currency"
+      "notes": "implementation mapping only: transaction advisory lock before the count; re-check on a new connection, under the migration lock, after an unknown COMMIT result, each re-check transaction within the transaction deadline, kept on the client too (a connection that stops answering is abandoned); the reconnect stays within 3 attempts and 3 seconds in total, each attempt bounded by what is left; the retries of the seed and of the re-check, and the retry after an uncommitted re-check (after a full jitter 55P03 backoff), stay within the attempts and elapsed budget, backoff included, each retried transaction running within what is left of the budget and a later SQLSTATE never extending a budget already applied; a COMMIT acknowledged at or after the wall clock of its transaction (the 8 s, or what is left of the retry budget), measured on the monotonic clock once the acknowledgement is seen, is an unknown result and is re-checked, never CREATED from the late acknowledgement; a ROLLBACK that ends a transaction whose verdict was reached before COMMIT, acknowledged at or after its wall clock (measured on the monotonic clock once the acknowledgement is seen), ends the transaction by its wall clock: the seed transaction is FAILED (TEMPORARY_FAILURE, DATABASE_TEMPORARY_FAILURE), never NOOP, and the re-check decides nothing (UNKNOWN_RESULT); likewise a transaction that failed is ended by its wall clock when, once it is rolled back or its connection is found gone, the deadline has passed (by the timer or on the monotonic clock), whatever the error: the seed transaction is FAILED (TEMPORARY_FAILURE, DATABASE_TEMPORARY_FAILURE), not a constraint rejection and not retried, and the re-check decides nothing; PR-L2-6 (G3 DB / G10 concurrency, synthetic evidence; G8 not executed): API-ADM-ENT-SALES-003 takes the same advisory lock before the Offering row lock when the body has a currency; the seed reads the Event's sales settings' currency after that lock, so a currency change committed first is seen (plan v1.16)"
     },
     {
       "rule_id": "DB-SEED-003",
       "code_paths": [
         "packages/db/src/initial-data/input.ts",
         "packages/db/src/initial-data/targets.ts",
-        "packages/db/src/initial-data/slots.ts"
+        "packages/db/src/initial-data/slots.ts",
+        "packages/db/src/initial-data/seed.ts"
       ],
       "test_case_ids": [
         "TC-TST-SEED-001-004",
@@ -8360,9 +8366,15 @@
         "TC-TST-SEED-003-030",
         "TC-TST-SEED-003-031",
         "TC-TST-SEED-003-032",
-        "TC-TST-SEED-003-033"
+        "TC-TST-SEED-003-033",
+        "TC-TST-SEED-003-034",
+        "TC-TST-SEED-003-035",
+        "TC-TST-SEED-003-036",
+        "TC-TST-SEED-003-037",
+        "TC-API-ADM-ENT-SALES-003-046",
+        "TC-API-ADM-ENT-SALES-003-047"
       ],
-      "notes": "implementation mapping only: strict input validation with the same conditions as the CHECK constraints; numbers are checked as written (a plain integer literal only, before JSON.parse rounding); no guessed values; a key written twice in one object is rejected (JSON.parse would keep only its last value); the Event name is refused (FAILED, never repaired or trimmed) when it holds CR or LF (UCR-030-008, BR-EVT-006)"
+      "notes": "implementation mapping only: strict input validation with the same conditions as the CHECK constraints; numbers are checked as written (a plain integer literal only, before JSON.parse rounding); no guessed values; a key written twice in one object is rejected (JSON.parse would keep only its last value); the Event name is refused (FAILED, never repaired or trimmed) when it holds CR or LF (UCR-030-008, BR-EVT-006); the sales settings' currency (UCR-030-002, BR-SAL-009): (a) one currency across the input's Offerings, Goods and Karaoke Sales Configuration (a deferred null excluded, the input of an EXISTING target included), judged when the input is read; (b) when an Offering, Goods or Karaoke Sales Configuration is created for an existing Event, its currency equals the Event's existing sales settings, read after the advisory lock and the counts and without a row lock (none: holds; two or more: fails; not read when no sales setting is created); either is FAILED, PERMANENT_FAILURE, INITIAL_DATA_INPUT_INVALID, with nothing written"
     },
     {
       "rule_id": "DB-SEED-004",
@@ -10275,7 +10287,9 @@
         "packages/db/src/transactions/entry-purchase.ts",
         "packages/domain/src/sales-config.ts",
         "packages/db/src/transactions/entry-offerings-admin.ts",
-        "packages/db/src/initial-data/seed-lock.ts"
+        "packages/db/src/initial-data/seed-lock.ts",
+        "packages/db/src/initial-data/input.ts",
+        "packages/db/src/initial-data/seed.ts"
       ],
       "test_case_ids": [
         "TC-API-004-310",
@@ -10283,9 +10297,15 @@
         "TC-BR-SAL-009-001",
         "TC-BR-SAL-009-002",
         "TC-API-ADM-ENT-SALES-003-023",
-        "TC-API-ADM-ENT-SALES-003-025"
+        "TC-API-ADM-ENT-SALES-003-025",
+        "TC-TST-SEED-003-034",
+        "TC-TST-SEED-003-035",
+        "TC-TST-SEED-003-036",
+        "TC-TST-SEED-003-037",
+        "TC-API-ADM-ENT-SALES-003-046",
+        "TC-API-ADM-ENT-SALES-003-047"
       ],
-      "notes": "implementation mapping only: PR-L1-2d-2 cart purchase start (G3/G4 synthetic evidence; G8 not executed); PR-L2-6 Entry Ticket Offering admin API (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): the currency of a change is compared with the other sales settings of the Event (Offerings, Karaoke Sales Configurations, Goods) read without a row lock whenever the body has a currency, under the advisory lock of the initial data seed taken before the Offering row lock"
+      "notes": "implementation mapping only: PR-L1-2d-2 cart purchase start (G3/G4 synthetic evidence; G8 not executed); PR-L2-6 Entry Ticket Offering admin API (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): the currency of a change is compared with the other sales settings of the Event (Offerings, Karaoke Sales Configurations, Goods) read without a row lock whenever the body has a currency, under the advisory lock of the initial data seed taken before the Offering row lock; PR-L2-6 plan v1.16, the initial data seed side of UCR-030-002 (G1 unit / G3 / G6 DB / G10, synthetic evidence; G8 not executed): the seed refuses a sales setting whose currency differs from the Event's existing ones (DB-SEED-003 (a)(b)), so a currency change API-ADM-ENT-SALES-003 committed before the seed takes the advisory lock is seen by the seed"
     },
     {
       "rule_id": "BR-SAL-010",
@@ -11451,9 +11471,11 @@
         "TC-API-ADM-ENT-SALES-003-043",
         "TC-API-ADM-ENT-SALES-003-044",
         "TC-API-ADM-ENT-SALES-003-045",
-        "TC-SEC-API-015-001"
+        "TC-SEC-API-015-001",
+        "TC-API-ADM-ENT-SALES-003-046",
+        "TC-API-ADM-ENT-SALES-003-047"
       ],
-      "notes": "PR-L2-6 Entry Ticket Offering admin API (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): PATCH /api/v1/admin/entry-offerings/{offering_ref} behind entry_sales.manage: one transaction (replay record, Offering FOR UPDATE, expected_updated_at, period / capacity / currency re-evaluation on the locked row, conditional UPDATE of an allowlisted column set, Audit Event, record result); 409 / 422 write a denial Audit Event in a short own transaction; a 23514 is a 500, never a 422; a body with a currency takes the advisory lock of the initial data seed (SPEC-100 DB-SEED-002) after the replay record claim and before the Offering FOR UPDATE, a body without it and a replay do not; a row the response schema refuses is rolled back before the COMMIT (no write, record or Audit Event) and answered 500; the response schemas compare the millisecond-truncated sales period and check-in window with <=, so two ends in one millisecond are answered and only a reversal is refused (user decision J-10); the request body keeps <; an instant outside years 0001-9999 is read as 'out-of-range' (500 when it reaches a response or a cursor), and the period is judged on the instant order, not on that text; an Audit Event insert that ends the update's transaction is audit_write_failed (an error the insert threw, or the transaction deadline reached while the insert is in flight; a deadline before the insert, after it succeeded, or in a retry before its own insert is unavailable): rolled back, then observability.audit.write_failed and r39x_audit_write_failures_total once each (the 500 / 503 is unchanged); a denial Audit that cannot be written is counted too"
+      "notes": "PR-L2-6 Entry Ticket Offering admin API (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): PATCH /api/v1/admin/entry-offerings/{offering_ref} behind entry_sales.manage: one transaction (replay record, Offering FOR UPDATE, expected_updated_at, period / capacity / currency re-evaluation on the locked row, conditional UPDATE of an allowlisted column set, Audit Event, record result); 409 / 422 write a denial Audit Event in a short own transaction; a 23514 is a 500, never a 422; a body with a currency takes the advisory lock of the initial data seed (SPEC-100 DB-SEED-002) after the replay record claim and before the Offering FOR UPDATE, a body without it and a replay do not; a currency change committed first is seen by an initial data seed that takes the lock after it (DB-SEED-003 (b)); a row the response schema refuses is rolled back before the COMMIT (no write, record or Audit Event) and answered 500; the response schemas compare the millisecond-truncated sales period and check-in window with <=, so two ends in one millisecond are answered and only a reversal is refused (user decision J-10); the request body keeps <; an instant outside years 0001-9999 is read as 'out-of-range' (500 when it reaches a response or a cursor), and the period is judged on the instant order, not on that text; an Audit Event insert that ends the update's transaction is audit_write_failed (an error the insert threw, or the transaction deadline reached while the insert is in flight; a deadline before the insert, after it succeeded, or in a retry before its own insert is unavailable): rolled back, then observability.audit.write_failed and r39x_audit_write_failures_total once each (the 500 / 503 is unchanged); a denial Audit that cannot be written is counted too"
     },
     {
       "rule_id": "BR-SAL-008",
