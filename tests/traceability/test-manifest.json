@@ -16772,7 +16772,8 @@
         "PR-L2-5c-1: @off-r39x/db root also exports createAnnouncementAdminRepository (the reads of API-ADM-CNT-009 / 010); with createCheckoutReconciliationRepository of PR-L1-3d and createSponsorLogoAdminRepository of PR-L2-5d-1 it exports exactly the 37 runtime names",
         "PR-L2-5b-1: @off-r39x/db root also exports createFaqItemRepository (the reads of API-ADM-CNT-003 / 004), so it exports exactly the 39 runtime names (with createEventRepository of PR-L2-5a, createAnnouncementAdminRepository of PR-L2-5c-1, createSponsorLogoAdminRepository of PR-L2-5d-1 and createCheckoutReconciliationRepository of PR-L1-3d)",
         "PR-L1-4b: @off-r39x/db root also exports createEntryConfirmationRepository, confirmEntryPurchaseOnTransaction and isPaymentReferenceRace (the Entry purchase confirmation of SPEC-110 section 32.1 and its REL-PAY-017 23505 test), so it exports exactly the 42 runtime names",
-        "PR-L1-5b: @off-r39x/db root also exports createOwnerTicketReadRepository (the owner Entry Ticket reads of API-TKT-001 / 002, UCR-110-034), so it exports exactly the 43 runtime names"
+        "PR-L1-5b: @off-r39x/db root also exports createOwnerTicketReadRepository (the owner Entry Ticket reads of API-TKT-001 / 002, UCR-110-034), so it exports exactly the 43 runtime names",
+        "PR-L1-5c: @off-r39x/db root also exports createOwnerTicketQrRepository (the Entry QR display and first issue of API-TKT-003, UCR-110-035), so it exports exactly the 44 runtime names"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -20963,7 +20964,8 @@
         "API-PUR-ELG-001",
         "API-ADM-CNT-021",
         "API-TKT-001",
-        "API-TKT-002"
+        "API-TKT-002",
+        "API-TKT-003"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [
@@ -20971,7 +20973,8 @@
         "API-PUR-CART-001",
         "API-ADM-CNT-021",
         "API-TKT-001",
-        "API-TKT-002"
+        "API-TKT-002",
+        "API-TKT-003"
       ],
       "db_constraint_names": [],
       "preconditions": "Static import of @off-r39x/api-contract by package name; synthetic UUIDs only; no network, database or environment variables",
@@ -21003,7 +21006,8 @@
         "PR-L2-5b-1 (API-ADM-CNT-003 / 004): the runtime surface gains createAdminFaqsRpc, faqListQuerySchema, faqRefParamSchema, adminFaqListItemSchema, adminFaqDetailSchema and adminFaqListResponseSchema, 81 runtime values in all (with the five of PR-L2-5d-1, the four of PR-L2-5c-1 and the four of PR-L2-5a); AppType carries GET /api/v1/admin/faqs and GET /api/v1/admin/faqs/:faq_ref",
         "PR-L2-5b-2 (API-ADM-CNT-005 / 006): the runtime surface gains adminFaqCreateRequestSchema and adminFaqUpdateRequestSchema, 87 runtime values in all, and AppType carries POST /api/v1/admin/faqs and PATCH /api/v1/admin/faqs/:faq_ref; the change is by the specification (new Operations), not by the implementation",
         "PR-L2-5d-3 (API-ADM-CNT-021): the runtime surface gains sponsorLogoPublicationRequestSchema, 88 runtime values in all with the two of PR-L2-5b-2",
-        "仕様による変更（PR-L1-5b、UCR-110-034）: the runtime surface gains createSelfEntryTicketsRpc, entryTicketListQuerySchema, entryTicketListResponseSchema, entryTicketDetailResponseSchema and ticketRefParamSchema, 93 runtime values in all; AppType carries GET /api/v1/self/entry-tickets and GET /api/v1/self/entry-tickets/:ticket_ref, and createSelfEntryTicketsRpc registers only those two GET routes (API-TKT-001, API-TKT-002)"
+        "仕様による変更（PR-L1-5b、UCR-110-034）: the runtime surface gains createSelfEntryTicketsRpc, entryTicketListQuerySchema, entryTicketListResponseSchema, entryTicketDetailResponseSchema and ticketRefParamSchema, 93 runtime values in all; AppType carries GET /api/v1/self/entry-tickets and GET /api/v1/self/entry-tickets/:ticket_ref, and createSelfEntryTicketsRpc registers only those two GET routes (API-TKT-001, API-TKT-002)",
+        "仕様による変更（PR-L1-5c、UCR-110-035）: the runtime surface gains entryTicketQrResponseSchema, 94 runtime values in all; AppType carries GET /api/v1/self/entry-tickets/:ticket_ref/qr, and createSelfEntryTicketsRpc also registers that GET route (API-TKT-003: a guard, an admission and a handler)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -22434,7 +22438,8 @@
         "API-ORD-002",
         "API-ADM-CNT-021",
         "API-TKT-001",
-        "API-TKT-002"
+        "API-TKT-002",
+        "API-TKT-003"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [
@@ -22453,7 +22458,8 @@
         "API-ORD-001",
         "API-ADM-CNT-021",
         "API-TKT-001",
-        "API-TKT-002"
+        "API-TKT-002",
+        "API-TKT-003"
       ],
       "db_constraint_names": [],
       "preconditions": "Synthetic full harness with a recording logger; all SPEC-110 section 23.1 auth routes through a stub transport",
@@ -22476,7 +22482,8 @@
         "PR-L2-5b-1: GET /api/v1/admin/faqs (API-ADM-CNT-003) and GET /api/v1/admin/faqs/:faq_ref (API-ADM-CNT-004) are the 46th and 47th templates, so the list has 47 templates in all (with the Sponsor Logo templates of PR-L2-5d-1, the Announcement templates of PR-L2-5c-1 and the admin Event template of PR-L2-5a; rows 4q and 4r, a FAQ list and a FAQ detail 403 for a verified Principal with no Role); the change is by the specification (new Operations), not by the implementation",
         "PR-L2-5b-3: POST /api/v1/admin/faqs/:faq_ref/publish, /archive and /restore-draft (API-ADM-CNT-007 / 008 / 015) are three new templates, so the list has 53 templates in all (rows 4ac, 4ad and 4ae, a 403 for a verified Principal with no Role); the change is by the specification (new Operations), not by the implementation",
         "PR-L2-5d-3: the publication template of API-ADM-CNT-021 is the 54th template, so the list has 54 templates in all (with the three Announcement command templates of PR-L2-5c-3 and the three FAQ command templates of PR-L2-5b-3); it is an allowed http_route value (row 4y)",
-        "仕様による変更（PR-L1-5b、UCR-110-034）: PR-L1-5b adds the two owner Entry Ticket templates, /api/v1/self/entry-tickets (API-TKT-001) and /api/v1/self/entry-tickets/:ticket_ref (API-TKT-002), so http_route takes 56 templates in all; a 200 read of each records its template and never the ticket reference in http_route"
+        "仕様による変更（PR-L1-5b、UCR-110-034）: PR-L1-5b adds the two owner Entry Ticket templates, /api/v1/self/entry-tickets (API-TKT-001) and /api/v1/self/entry-tickets/:ticket_ref (API-TKT-002), so http_route takes 56 templates in all; a 200 read of each records its template and never the ticket reference in http_route",
+        "仕様による変更（PR-L1-5c、UCR-110-035）: /api/v1/self/entry-tickets/:ticket_ref/qr (API-TKT-003) is the 57th http_route template (row 4i-4, a 200); neither the ticket reference nor the payload is in http_route"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -22592,7 +22599,8 @@
         "SPEC-110-15",
         "API-ORD-002",
         "API-TKT-001",
-        "API-TKT-002"
+        "API-TKT-002",
+        "API-TKT-003"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [
@@ -22610,7 +22618,8 @@
         "API-ORD-003",
         "API-ORD-001",
         "API-TKT-001",
-        "API-TKT-002"
+        "API-TKT-002",
+        "API-TKT-003"
       ],
       "db_constraint_names": [],
       "preconditions": "Static import of apps/api/src/api/app.ts; minimal createApp and createApp with a stub auth proxy and in-memory rate limit",
@@ -22629,7 +22638,8 @@
         "PR-L1-3c review F-1: an app given purchaseStart (which now requires checkoutContinuation) also mounts the four entries (guard, body, admission, handler) of POST /api/v1/self/orders/:order_ref/checkout (API-CHK-001) with the Entry and Cart entries; every other route is unchanged",
         "PR-L2-4a: the base registry mounts GET /api/v1/admin/role-assignments (API-ADM-ROL-001) for both configurations as at least a guard, a query validator and a handler entry, GET only, after the last self route and before the auth proxy, with the admin routes of other resources allowed in between (the app without its Role Assignment store answers 503, so the route is not conditional); it is the only path under /api/v1/admin/role-assignments mounted; the change is by the specification (a new Operation), not by the implementation",
         "PR-L2-4b: the same builder mounts, after the list entries, POST /api/v1/admin/role-assignments (API-ADM-ROL-002: a guard, a body validator, an admission and a handler) and POST /api/v1/admin/role-assignments/:role_assignment_ref/deactivate (API-ADM-ROL-003: a guard, a reference check, an admission and a handler) for both configurations, so the routes under /api/v1/admin/role-assignments (API-ADM-ROL-*) are exactly ROL-001, ROL-002 and ROL-003 (3, 4 and 4 entries, in this order); the admin routes of other resources are outside this case; the change is by the specification (new Operations), not by the implementation",
-        "仕様による変更（PR-L1-5b、UCR-110-034）: every configuration mounts, after the last owner Order route and before the admin builders, GET /api/v1/self/entry-tickets (guard, query validator, handler) and GET /api/v1/self/entry-tickets/:ticket_ref (guard, handler); they are not conditional (the app without its Ticket store answers 503), they are the last self routes before the Role Assignment block, and the self path allowlist gains both"
+        "仕様による変更（PR-L1-5b、UCR-110-034）: every configuration mounts, after the last owner Order route and before the admin builders, GET /api/v1/self/entry-tickets (guard, query validator, handler) and GET /api/v1/self/entry-tickets/:ticket_ref (guard, handler); they are not conditional (the app without its Ticket store answers 503), they are the last self routes before the Role Assignment block, and the self path allowlist gains both",
+        "仕様による変更（PR-L1-5c、UCR-110-035）: every configuration also mounts GET /api/v1/self/entry-tickets/:ticket_ref/qr (guard, admission, handler) directly after the detail, so it is the last self route before the Role Assignment block; it is not conditional (the app without its QR dependency answers 503), and the self path allowlist gains it"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -59419,11 +59429,10 @@
       "concurrency_seed": null,
       "fault_points": [],
       "expected_http": [
-        200,
-        404
+        200
       ],
       "expected_domain_postconditions": [
-        "Both paths are registered once in class self_read for GET only with no resource reference; the QR path is not registered"
+        "Both paths are registered once in class self_read for GET only with no resource reference"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -59586,6 +59595,1348 @@
       "expected_observability": [],
       "sensitivity_class": "synthetic",
       "critical": false
+    },
+    {
+      "test_case_id": "TC-SEC-DB-001-021",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "SEC-DB-001",
+        "SEC-DB-003",
+        "DB-TQR-002",
+        "SPEC-180-22.2",
+        "SPEC-100-53",
+        "TST-GEN-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17: the migrations before the Entry QR display grants, then that file; runtime pools over verified TLS (tests/harness/db/owner-ticket-qr-runtime-grants.ts holds the file name)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [],
+      "expected_db_postconditions": [
+        "The file adds only the fourteen column privileges on qr_tokens (SELECT 5, INSERT 7) and consistency_review_cases (entry_ticket_id SELECT and INSERT) to app_api_runtime, none grantable, no DDL; UPDATE, DELETE, row locks, other columns and other roles stay 42501; ON CONFLICT on the partial unique index works with them"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-INF-HLT-006-032",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "INF-HLT-006",
+        "INF-RBK-002"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17: the build before the Entry QR display grants (fixtures/db/required-catalog-0024.json), then the real migration",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [],
+      "expected_db_postconditions": [
+        "History kept row for row, no table added, the old build stays Ready for the setup, API and Reconciliation identities"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-TQR-TOK-010-001",
+      "level": "Concurrency",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TQR-TOK-010",
+        "TQR-TOK-013",
+        "REL-TQR-001",
+        "DB-TQR-004",
+        "SPEC-170-35",
+        "TST-CON-001"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-TKT-003"
+      ],
+      "db_constraint_names": [
+        "ux_qr_tokens_entry_active"
+      ],
+      "preconditions": "Real PG17; createOwnerTicketQrRepository on app_api_runtime over verified TLS; synthetic keyring and data (tests/harness/db/owner-ticket-qr-*.ts); createApp with the in-memory rate limit and a stub Principal source naming a real Business Profile; a test-database trigger holds all twenty at their INSERT before any commits",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": "barrier: 20 requests released together after pg_locks shows 20 waiters",
+      "fault_points": [],
+      "expected_http": [
+        200
+      ],
+      "expected_domain_postconditions": [
+        "All twenty answers carry the same payload"
+      ],
+      "expected_db_postconditions": [
+        "One ACTIVE row, no revoked row, one INSERT attempt per request"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "qr.provisioning.completed once"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-TQR-TOK-010-002",
+      "level": "Concurrency",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TQR-TOK-010",
+        "TQR-REC-006",
+        "SEC-QR-009",
+        "SPEC-100-26",
+        "TST-CON-001"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-TKT-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17; createOwnerTicketQrRepository on app_api_runtime over verified TLS; synthetic keyring and data (tests/harness/db/owner-ticket-qr-*.ts); createApp with the in-memory rate limit and a stub Principal source naming a real Business Profile; a check-in stand-in (FOR UPDATE, Check-in row, USED) on an administrator connection, in both orders",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": "row lock and barrier held by the administrator",
+      "fault_points": [],
+      "expected_http": [
+        200,
+        409
+      ],
+      "expected_domain_postconditions": [
+        "409 STATE_CONFLICT or CONSISTENCY_REVIEW_REQUIRED; no Case"
+      ],
+      "expected_db_postconditions": [
+        "Check-in first: no Token row is left; provisioning first: one ACTIVE row that stays after the Ticket is USED"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-TQR-001-001",
+      "level": "Concurrency",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-TQR-001",
+        "TQR-TOK-010",
+        "SPEC-110-33",
+        "TST-CON-001"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-TKT-003"
+      ],
+      "db_constraint_names": [
+        "ux_qr_tokens_entry_active",
+        "uq_qr_tokens_lookup_digest"
+      ],
+      "preconditions": "Real PG17; createOwnerTicketQrRepository on app_api_runtime over verified TLS; synthetic keyring and data (tests/harness/db/owner-ticket-qr-*.ts); createApp with the in-memory rate limit and a stub Principal source naming a real Business Profile; an uncommitted winner INSERT, an INSERT barrier and an INSERT-skipping trigger",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": "barriers held by the administrator",
+      "fault_points": [
+        "FP.DB.INSIDE_STATEMENT"
+      ],
+      "expected_http": [
+        200,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "The loser takes the winner's Token or issues its own after a rollback, with one issue() call; an INSERT that writes nothing is retried in one new transaction only; a lookup digest collision is an error"
+      ],
+      "expected_db_postconditions": [
+        "Exactly one ACTIVE row, or none when unavailable"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-TQR-007-001",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-TQR-007",
+        "REL-REC-023",
+        "REL-TQR-011",
+        "SEC-QR-009",
+        "SEC-QR-010",
+        "OBS-SEC-010",
+        "OBS-REC-005",
+        "SPEC-110-33"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-TKT-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17; createOwnerTicketQrRepository on app_api_runtime over verified TLS; synthetic keyring and data (tests/harness/db/owner-ticket-qr-*.ts); createApp with the in-memory rate limit and a stub Principal source naming a real Business Profile",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        409
+      ],
+      "expected_domain_postconditions": [
+        "409 CONSISTENCY_REVIEW_REQUIRED with null details and no payload"
+      ],
+      "expected_db_postconditions": [
+        "One Case naming only the Ticket with details {condition}; the Token row unchanged; no new Token"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "consistency_review.lifecycle.changed OPEN and security.fail_closed.triggered qr_key CONSISTENCY_FAILURE once each, with no payload, digest, material or dedupe key"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-TQR-007-002",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-TQR-005",
+        "REL-TQR-007",
+        "SEC-QR-009",
+        "OBS-SEC-010",
+        "SPEC-110-33"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-TKT-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17; createOwnerTicketQrRepository on app_api_runtime over verified TLS; synthetic keyring and data (tests/harness/db/owner-ticket-qr-*.ts); createApp with the in-memory rate limit and a stub Principal source naming a real Business Profile; a row of a key version outside the read allowlist",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        503
+      ],
+      "expected_domain_postconditions": [],
+      "expected_db_postconditions": [
+        "No Case; no row changes"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered qr_key SECURITY_FAILURE, once per request"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-REC-023-001",
+      "level": "Concurrency",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-REC-007",
+        "REL-REC-023",
+        "DB-XFN-002",
+        "OBS-REC-004",
+        "OBS-REC-005"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-TKT-003"
+      ],
+      "db_constraint_names": [
+        "uq_consistency_review_cases_dedupe_key"
+      ],
+      "preconditions": "Real PG17; createOwnerTicketQrRepository on app_api_runtime over verified TLS; synthetic keyring and data (tests/harness/db/owner-ticket-qr-*.ts); createApp with the in-memory rate limit and a stub Principal source naming a real Business Profile; twenty requests held at the Case INSERT",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": "barrier: 20 requests released together",
+      "fault_points": [],
+      "expected_http": [
+        409
+      ],
+      "expected_domain_postconditions": [],
+      "expected_db_postconditions": [
+        "One Case per Ticket and epoch; details of the first condition stay; resolved Cases of another Ticket or reason do not move the epoch"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "One OPEN and nineteen DEDUPE"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-REC-023-002",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-REC-013",
+        "REL-REC-023",
+        "OBS-REC-005"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-TKT-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17; createOwnerTicketQrRepository on app_api_runtime over verified TLS; synthetic keyring and data (tests/harness/db/owner-ticket-qr-*.ts); createApp with the in-memory rate limit and a stub Principal source naming a real Business Profile; a Case resolved by the administrator, before a request and between its count and its INSERT",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": "barrier at the Case INSERT",
+      "fault_points": [],
+      "expected_http": [
+        409
+      ],
+      "expected_domain_postconditions": [],
+      "expected_db_postconditions": [
+        "Epoch 2 after a resolution; a resolution after the observation converges on the resolved Case"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "RECURRENCE, then DEDUPE"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-REC-023-003",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-REC-023",
+        "REL-TQR-007",
+        "SPEC-110-33",
+        "SPEC-170-35"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-TKT-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17; createOwnerTicketQrRepository on app_api_runtime over verified TLS; synthetic keyring and data (tests/harness/db/owner-ticket-qr-*.ts); createApp with the in-memory rate limit and a stub Principal source naming a real Business Profile; a repository wrapper commits a change between the first read and the Case transaction",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        404,
+        409,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "A rotation to a readable Token answers 200 with it; other changes answer as the current state says"
+      ],
+      "expected_db_postconditions": [
+        "No Case in any of the outcomes"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "No lifecycle event"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-TQR-TOK-011-001",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TQR-TOK-011",
+        "TQR-TOK-008",
+        "SPEC-110-33"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-TKT-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17; createOwnerTicketQrRepository on app_api_runtime over verified TLS; synthetic keyring and data (tests/harness/db/owner-ticket-qr-*.ts); createApp with the in-memory rate limit and a stub Principal source naming a real Business Profile; a random source that fails at the first or the second draw",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        503,
+        200
+      ],
+      "expected_domain_postconditions": [],
+      "expected_db_postconditions": [
+        "No row changes and no Case on failure; one Token on the next request"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-TQR-TOK-013-002",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TQR-TOK-013",
+        "TQR-TOK-014",
+        "REL-TQR-002",
+        "REL-TQR-005",
+        "REL-TQR-006"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-TKT-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17; createOwnerTicketQrRepository on app_api_runtime over verified TLS; synthetic keyring and data (tests/harness/db/owner-ticket-qr-*.ts); createApp with the in-memory rate limit and a stub Principal source naming a real Business Profile; keyring current 2 allowed 1 and 2",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200
+      ],
+      "expected_domain_postconditions": [],
+      "expected_db_postconditions": [
+        "The version 1 row is not rewritten; a new Token is version 2"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-TQR-TOK-014-001",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TQR-TOK-002",
+        "TQR-TOK-010",
+        "TQR-TOK-014",
+        "DB-TQR-002",
+        "SEC-WEB-009",
+        "SPEC-110-33"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-TKT-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17; createOwnerTicketQrRepository on app_api_runtime over verified TLS; synthetic keyring and data (tests/harness/db/owner-ticket-qr-*.ts); createApp with the in-memory rate limit and a stub Principal source naming a real Business Profile",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200
+      ],
+      "expected_domain_postconditions": [
+        "The same payload on every display and session, with exactly ticket_ref, qr_payload and state"
+      ],
+      "expected_db_postconditions": [
+        "One ACTIVE row with the digest and envelope, not rewritten by later displays"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "qr.provisioning.completed once"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-TQR-DSP-001-001",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TQR-DSP-001",
+        "TQR-TKT-002",
+        "BR-TKT-007",
+        "DB-SEC-001",
+        "TQR-DSP-002"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-TKT-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17; createOwnerTicketQrRepository on app_api_runtime over verified TLS; synthetic keyring and data (tests/harness/db/owner-ticket-qr-*.ts); createApp with the in-memory rate limit and a stub Principal source naming a real Business Profile",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        404
+      ],
+      "expected_domain_postconditions": [],
+      "expected_db_postconditions": [
+        "No row written for a missing, foreign or unconfirmed Ticket"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-TQR-DSP-005-001",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TQR-DSP-005",
+        "TQR-REC-005",
+        "SPEC-110-33"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-TKT-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17; createOwnerTicketQrRepository on app_api_runtime over verified TLS; synthetic keyring and data (tests/harness/db/owner-ticket-qr-*.ts); createApp with the in-memory rate limit and a stub Principal source naming a real Business Profile; USED, CANCELED and EXPIRED Tickets with no, a readable and an unreadable ACTIVE Token",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        409
+      ],
+      "expected_domain_postconditions": [
+        "409 STATE_CONFLICT with null details and no payload"
+      ],
+      "expected_db_postconditions": [
+        "No row written, no Case"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-TQR-REC-005-001",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "TQR-REC-005",
+        "TQR-REC-006",
+        "SPEC-080-43",
+        "SPEC-110-33",
+        "TQR-REC-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-TKT-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17; createOwnerTicketQrRepository on app_api_runtime over verified TLS; synthetic keyring and data (tests/harness/db/owner-ticket-qr-*.ts); createApp with the in-memory rate limit and a stub Principal source naming a real Business Profile; a VALID Ticket with a Check-in",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        409
+      ],
+      "expected_domain_postconditions": [
+        "409 CONSISTENCY_REVIEW_REQUIRED with null details and no payload"
+      ],
+      "expected_db_postconditions": [
+        "No Token, no Case, Ticket unchanged"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "ticket.consistency_check.completed ERROR once"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-DB-TQR-002-002",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-TQR-002",
+        "SEC-QR-012",
+        "REL-TQR-011",
+        "TST-TQR-001"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-TKT-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17; createOwnerTicketQrRepository on app_api_runtime over verified TLS; synthetic keyring and data (tests/harness/db/owner-ticket-qr-*.ts); createApp with the in-memory rate limit and a stub Principal source naming a real Business Profile; issue, reload, failed issue, lost acknowledgement and a Case",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK",
+        "FP.DB.INSIDE_STATEMENT"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [],
+      "expected_db_postconditions": [
+        "No column of any app table holds the payload or the token in any encoding"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "No log record holds the token"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-DB-009-011",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-DB-001",
+        "REL-DB-002",
+        "REL-DB-009",
+        "SPEC-110-50",
+        "SPEC-110-51",
+        "REL-DB-010"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-TKT-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17; createOwnerTicketQrRepository on app_api_runtime over verified TLS; synthetic keyring and data (tests/harness/db/owner-ticket-qr-*.ts); createApp with the in-memory rate limit and a stub Principal source naming a real Business Profile; statement faults on the lookup, read, INSERT, re-read and Case INSERT",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.INSIDE_STATEMENT"
+      ],
+      "expected_http": [
+        200,
+        503
+      ],
+      "expected_domain_postconditions": [],
+      "expected_db_postconditions": [
+        "A temporary failure leaves no row; 40001, 40P01 and 55P03 are retried and end with one"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "owner_ticket_qr.* query names, no reference"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REL-DB-008-002",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-DB-006",
+        "REL-DB-007",
+        "REL-DB-008",
+        "OBS-REC-007",
+        "SPEC-110-33"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-TKT-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17; createOwnerTicketQrRepository on app_api_runtime over verified TLS; synthetic keyring and data (tests/harness/db/owner-ticket-qr-*.ts); createApp with the in-memory rate limit and a stub Principal source naming a real Business Profile; the COMMIT proxy (plain local transport) drops the request or the acknowledgement",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK"
+      ],
+      "expected_http": [
+        200,
+        409,
+        503
+      ],
+      "expected_domain_postconditions": [],
+      "expected_db_postconditions": [
+        "At most one Token and one Case; no second attempt in the same request"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "No lifecycle and no provisioned event for an unknown COMMIT"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-RLC-007-201",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "API-RLC-001",
+        "API-RLC-007",
+        "SEC-ABU-013",
+        "SEC-ABU-015",
+        "SEC-ABU-029",
+        "TST-RLM-001",
+        "TST-RLM-004"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-TKT-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "A real Redis (TEST_REDIS_URL, fails and never skips without it), backend-redis project; createApp over the real rate limit store with a recording QR store (no database)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.RATELIMIT.STORE_UNAVAILABLE"
+      ],
+      "expected_http": [
+        200,
+        401,
+        404,
+        409,
+        429,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "Stage 3 is counted once per admitted request under the lower-case ticket_ref, after the owner-safe lookup; 404 and 401 create no counter; 429 with Retry-After reads no Token"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-003-224",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "API-TKT-003",
+        "SPEC-110-33",
+        "TQR-TOK-010",
+        "TQR-TOK-011",
+        "TQR-TOK-014",
+        "TQR-DSP-005",
+        "REL-TQR-007"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-TKT-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source, a recording OwnerTicketQrStore (tests/harness/api/owner-ticket-qr.ts), a synthetic QR keyring and the in-memory rate limit; no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        409,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "The first GET issues one Token and answers exactly ticket_ref, qr_payload and state; repeats, unknown query, Idempotency-Key, upper-case reference and HEAD reuse it",
+        "Terminal State and VALID with a Check-in are 409 without an issue; an unrestorable Token is 409 with one Case and no replacement; a disallowed key version and a failing random source are 503"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-003-225",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "API-TKT-003",
+        "SPEC-110-24",
+        "SPEC-110-24.1",
+        "SPEC-110-33",
+        "API-RLC-007",
+        "DEV-API-005"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-TKT-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source, a recording OwnerTicketQrStore (tests/harness/api/owner-ticket-qr.ts), a synthetic QR keyring and the in-memory rate limit; no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        400,
+        401,
+        403,
+        404,
+        405,
+        409,
+        429,
+        500,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "Order: missing dependency 503, 401, 403, 400, owner lookup 404 or 503, Stage 3 429 or 503, then a fresh read of owner, State and Check-in; other methods are 405"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-003-226",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "API-TKT-003",
+        "AR-OWN-007",
+        "TQR-DSP-004",
+        "TQR-TKT-002",
+        "BR-TKT-007"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-TKT-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source, a recording OwnerTicketQrStore (tests/harness/api/owner-ticket-qr.ts), a synthetic QR keyring and the in-memory rate limit; no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        404
+      ],
+      "expected_domain_postconditions": [
+        "A missing Ticket, another Profile's, an unconfirmed Order and a Ticket gone at the second read answer the same 404 but for the request id"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-003-227",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "API-TKT-003",
+        "SPEC-110-33",
+        "TQR-DSP-005",
+        "TQR-TOK-010",
+        "TQR-TOK-011",
+        "TQR-TOK-013",
+        "REL-TQR-005",
+        "REL-TQR-007",
+        "REL-REC-023",
+        "REL-DB-006",
+        "REL-DB-007",
+        "REL-DB-008",
+        "SEC-QR-005",
+        "SEC-QR-008",
+        "SEC-QR-009"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-TKT-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "readOwnEntryQr over a recording store double and synthetic keyrings; no database; payloads are built at run time and never printed",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Every branch of the decision table: State and Check-in before the Token, restore and digest check by the row's version, one issue, loser answers the winner, unknown COMMIT read back once, Case results, key version refusal, random failure, INVALID_ARGUMENT thrown"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-003-228",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "API-TKT-003",
+        "SPEC-110-55",
+        "DEV-API-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-TKT-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "entryTicketQrResponseSchema with payloads built at run time",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Only ticket_ref, an Entry payload and state VALID are accepted; extra or missing keys, a Karaoke payload and other States are refused"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-003-229",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "API-TKT-003",
+        "SEC-QR-006",
+        "INF-HLT-002"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-TKT-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "bootstrap() with a synthetic environment and a non-default synthetic keyring; database package, Node server and rate limit store are doubles; createApp is wrapped in a spy",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "createApp receives the repository built on the database pool and the keyring of the environment, without a random override"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-RLC-001-202",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "API-RLC-001",
+        "API-RLC-007",
+        "DEV-RLM-005",
+        "SEC-ABU-029",
+        "API-TKT-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-TKT-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source, a recording OwnerTicketQrStore (tests/harness/api/owner-ticket-qr.ts), a synthetic QR keyring and the in-memory rate limit; no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        404,
+        429
+      ],
+      "expected_domain_postconditions": [
+        "The path is registered once as qr_display with ticket_ref; the Ticket limit answers 429 with Retry-After per Ticket; a 404 consumes no Ticket counter"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-WEB-009-003",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "SEC-WEB-009",
+        "SEC-AUTH-013",
+        "API-TKT-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-TKT-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source, a recording OwnerTicketQrStore (tests/harness/api/owner-ticket-qr.ts), a synthetic QR keyring and the in-memory rate limit; no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        400,
+        401,
+        403,
+        404,
+        409,
+        429,
+        500,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "Every answer (200, 400, 401, 403, 404, 409, 429, 500, 503) carries Cache-Control no-store, private, max-age=0 and Pragma no-cache"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-QR-009-002",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "SEC-QR-009",
+        "REL-TQR-007",
+        "TQR-TOK-011",
+        "API-TKT-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-TKT-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source, a recording OwnerTicketQrStore (tests/harness/api/owner-ticket-qr.ts), a synthetic QR keyring and the in-memory rate limit; no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        409
+      ],
+      "expected_domain_postconditions": [
+        "An unrestorable Token never yields a payload or a replacement Token, on every retry; the row is unchanged"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-QR-010-001",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "SEC-QR-010",
+        "SEC-QR-008",
+        "REL-TQR-005",
+        "API-TKT-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-TKT-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source, a recording OwnerTicketQrStore (tests/harness/api/owner-ticket-qr.ts), a synthetic QR keyring and the in-memory rate limit; no database",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        409,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "A disallowed version is not opened with another key; a row naming another allowed version than it was sealed with fails; an older allowed version is read unchanged"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-QR-012-001",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "SEC-QR-012",
+        "SEC-QR-001",
+        "REL-TQR-011",
+        "DB-TQR-002",
+        "API-TKT-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-TKT-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source, a recording OwnerTicketQrStore (tests/harness/api/owner-ticket-qr.ts), a synthetic QR keyring and the in-memory rate limit; no database; console and process output captured",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        404,
+        409,
+        500,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "No payload, token, digest, protected material or key appears in logs, error bodies, headers or console output; the store is given no payload or raw token"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-QR-006-002",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "SEC-QR-006"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Static scan of the files of apps, packages, scripts, tests/fixtures, tests/harness, .github and listed docs (git ls-files)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "No key literal, keyring value or QR payload is in source, fixtures or configuration; the API reads no environment variable"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-TQR-001-001",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "OBS-TQR-001",
+        "OBS-TQR-002",
+        "TQR-REC-005",
+        "API-TKT-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-TKT-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source, a recording OwnerTicketQrStore (tests/harness/api/owner-ticket-qr.ts), a synthetic QR keyring and the in-memory rate limit; no database; recording logger",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        409
+      ],
+      "expected_domain_postconditions": [
+        "The winner alone writes qr.provisioning.completed; VALID with a Check-in writes ticket.consistency_check.completed; a logger failure changes no answer"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "qr.provisioning.completed",
+        "ticket.consistency_check.completed"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-SEC-010-012",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "OBS-SEC-010",
+        "OBS-SEC-011",
+        "OBS-TQR-005",
+        "REL-TQR-007",
+        "API-TKT-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-TKT-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source, a recording OwnerTicketQrStore (tests/harness/api/owner-ticket-qr.ts), a synthetic QR keyring and the in-memory rate limit; no database; recording logger",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        409,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "One qr_key fail-closed event for an unrestorable Token, a disallowed key version or an unrecorded Case, with the matching failure_class and error_code; none otherwise"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-REC-005-004",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "OBS-REC-004",
+        "OBS-REC-005",
+        "OBS-REC-006",
+        "OBS-REC-008",
+        "REL-REC-023",
+        "API-TKT-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-TKT-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source, a recording OwnerTicketQrStore (tests/harness/api/owner-ticket-qr.ts), a synthetic QR keyring and the in-memory rate limit; no database; recording logger",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        409
+      ],
+      "expected_domain_postconditions": [
+        "One lifecycle line per committed Case (OPEN, RECURRENCE, DEDUPE) before the completion log; a logger failure keeps the 409"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "consistency_review.lifecycle.changed"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-REC-007-003",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "OBS-REC-007",
+        "API-TKT-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-TKT-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with a stub Principal source, a recording OwnerTicketQrStore (tests/harness/api/owner-ticket-qr.ts), a synthetic QR keyring and the in-memory rate limit; no database; recording logger",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        404,
+        503
+      ],
+      "expected_domain_postconditions": [
+        "No lifecycle line when the Case transaction is unavailable, unknown, finds no Token or Ticket, or the Token became restorable"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-REVIEW-PORT-007",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "REL-REC-023",
+        "REL-REC-008",
+        "REL-TQR-011",
+        "DB-XFN-004"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Synthetic values only; pure port contract, no DB; the schema is read through the module namespace",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "qrTokenCorrelationCaseInputSchema accepts only entryTicketId, ticketRef, epoch and one of the three conditions; the generic opener still refuses the reason before any query"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
     }
   ]
 }
