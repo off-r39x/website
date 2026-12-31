@@ -182,6 +182,16 @@ export type {
 } from "./transactions/owner-orders.ts";
 export { createOwnerOrderReadRepository } from "./transactions/owner-orders.ts";
 export type {
+  EntryQrProvision,
+  EntryQrTicketState,
+  EntryQrTokenRow,
+  OwnerTicketLookup,
+  OwnerTicketQrInput,
+  OwnerTicketQrRead,
+  QrTokenCorrelationReview,
+} from "./transactions/owner-ticket-qr.ts";
+export { createOwnerTicketQrRepository } from "./transactions/owner-ticket-qr.ts";
+export type {
   OwnerEntryTicketDetailRow,
   OwnerEntryTicketList,
   OwnerEntryTicketListInput,

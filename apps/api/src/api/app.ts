@@ -40,6 +40,7 @@ import type {
   OrderCancellationStore,
   OwnerEntryTicketReadStore,
   OwnerOrderReadStore,
+  OwnerTicketQrDeps,
   PublicContentStore,
   PurchaseEligibilityStore,
   RoleAssignmentStore,
@@ -81,6 +82,8 @@ export interface AppDependencies {
   ownerOrders?: OwnerOrderReadStore;
   /** API-TKT-001 / 002. Absent => the routes fail closed (503). */
   ownerTickets?: OwnerEntryTicketReadStore;
+  /** API-TKT-003: the store and the QR keyring. Absent => the route fails closed (503). */
+  ownerTicketQr?: OwnerTicketQrDeps;
   /** API-ADM-ROL-001 / 002 / 003. Absent => the routes fail closed (503). */
   roleAssignments?: RoleAssignmentStore;
   /** API-ADM-ENT-SALES-001 / 002 / 003. Absent => the routes fail closed (503). */

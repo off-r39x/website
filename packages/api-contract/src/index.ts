@@ -39,9 +39,11 @@ export {
 export {
   type EntryTicketDetail,
   type EntryTicketList,
+  type EntryTicketQr,
   entryTicketDetailResponseSchema,
   entryTicketListQuerySchema,
   entryTicketListResponseSchema,
+  entryTicketQrResponseSchema,
   ticketRefParamSchema,
 } from "./schemas/entry-tickets.ts";
 export {

@@ -119,8 +119,11 @@
 // after the owner Order routes and before the admin builders: three entries for the list (guard, query validator, handler)
 // and two for the detail (guard, handler). The mounted route lists of TC-DEV-API-002-002 and its self path allowlist gain
 // them; every other recorded value is untouched. PR-L1-5b adds the two owner Entry Ticket templates (API-TKT-001 / 002,
-// UCR-110-034) to the http_route list (TC-TST-OBS-001-001), 56 in all (58 with the two of PR-L2-6), with one 200 row each; the rig gives the app an owner
+// UCR-110-034) to the http_route list (TC-TST-OBS-001-001), 56 in all, with one 200 row each; the rig gives the app an owner
 // Ticket store.
+// 仕様による変更（PR-L1-5c、UCR-110-035）: GET /api/v1/self/entry-tickets/:ticket_ref/qr (API-TKT-003) is always mounted (503
+// without its QR dependency), after the detail: three entries (guard, admission, handler). The http_route list takes 57
+// templates (59 with the two of PR-L2-6), with one 200 row; the rig gives the app a QR store and a synthetic keyring.
 import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   type ApiEnvironment,
@@ -146,6 +149,7 @@ import {
   orderPath,
   storedConfirmed,
 } from "../harness/api/owner-order-detail.ts";
+import { createRecordingQrStore, fakeTicket, keyringV1 } from "../harness/api/owner-ticket-qr.ts";
 import {
   createRecordingOwnerTicketStore,
   stored,
@@ -273,6 +277,15 @@ function rig(options: RigOptions = {}): Rig {
     ...{ ownerOrders: createRecordingOwnerOrderStore([storedConfirmed(PROFILE_REF)]) },
     // PR-L1-5b: API-TKT-001 / 002 (a recording stub of the owner Ticket reads; no database).
     ownerTickets: createRecordingOwnerTicketStore([stored({}, PROFILE_REF)]),
+    // PR-L1-5c: API-TKT-003 (a recording stub and a synthetic keyring; no database). Spread, so that the file compiles before AppDependencies has it.
+    ...{
+      ownerTicketQr: {
+        store: createRecordingQrStore([
+          fakeTicket({ ownerProfileRef: PROFILE_REF, ticketRef: TICKET_REF }),
+        ]),
+        keyring: keyringV1(),
+      },
+    },
     // PR-L1-2e-1b: API-ORD-001 signs its cursor with the app's list cursor key (INF-SEC-007). Spread, so that the file compiles before the type is read.
     ...{ listCursorKey: syntheticCursorKey(13, 1) },
     // PR-L2-4a: API-ADM-ROL-001 (a recording stub of the Role Assignment list; no database). Spread, so that the file compiles before AppDependencies has it.
@@ -757,7 +770,7 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     ["POST", "email-otp/send-verification-otp"],
     ["POST", "email-otp/verify-email"],
   ];
-  /** The 58 values http_route may take (36 before PR-GK-5, UCR-110-029; 40 before PR-L2-5d-1; 42 before PR-L2-5c-1; 44 before PR-L2-5a; 45 before PR-L2-5b-1, the two FAQ reads; 47 before PR-L2-5c-3; 50 before PR-L2-5b-3; 53 before PR-L2-5d-3, API-ADM-CNT-021; 54 before PR-L1-5b adds the two owner Entry Ticket templates, API-TKT-001 / 002, UCR-110-034; 56 before PR-L2-6); anything else is logged as "/". */
+  /** The 59 values http_route may take (36 before PR-GK-5, UCR-110-029; 40 before PR-L2-5d-1; 42 before PR-L2-5c-1; 44 before PR-L2-5a; 45 before PR-L2-5b-1, the two FAQ reads; 47 before PR-L2-5c-3; 50 before PR-L2-5b-3; 53 before PR-L2-5d-3, API-ADM-CNT-021; 54 before PR-L1-5b adds the two owner Entry Ticket templates, API-TKT-001 / 002, UCR-110-034; 56 before PR-L1-5c, API-TKT-003, UCR-110-035; 57 before PR-L2-6); anything else is logged as "/". */
   const ALLOWED_ROUTES = [
     "/internal/health/live",
     "/internal/health/ready",
@@ -786,6 +799,8 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     // 仕様による変更（PR-L1-5b、UCR-110-034）: API-TKT-001 / 002.
     "/api/v1/self/entry-tickets",
     "/api/v1/self/entry-tickets/:ticket_ref",
+    // 仕様による変更（PR-L1-5c、UCR-110-035）: API-TKT-003.
+    "/api/v1/self/entry-tickets/:ticket_ref/qr",
     "/api/v1/admin/entry-offerings",
     "/api/v1/admin/entry-offerings/:offering_ref",
     "/api/v1/admin/sponsor-logos",
@@ -1054,6 +1069,14 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
         { headers: bearer },
         "GET",
         "/api/v1/self/entry-tickets/:ticket_ref",
+        200,
+      ),
+      make(
+        "4i-4 entry ticket QR 200",
+        `${ticketPath(TICKET_REF)}/qr`,
+        { headers: bearer },
+        "GET",
+        "/api/v1/self/entry-tickets/:ticket_ref/qr",
         200,
       ),
       make(
@@ -1356,8 +1379,9 @@ describe("TC-TST-OBS-001-001 completion log and http_route (TST-OBS-001, SPEC-16
     // admin reads, PR-L2-5c-1 the two Announcement admin reads, (UCR-110-030) PR-L2-5a the admin Event template and PR-L2-5b-1 the
     // two FAQ admin reads. PR-L2-5c-3 adds the three Announcement command templates and PR-L2-5b-3 the three FAQ command
     // templates, and PR-L2-5d-3 the Sponsor Logo publication template (API-ADM-CNT-021). PR-L1-5b adds the two owner Entry Ticket
-    // templates (API-TKT-001 / 002、UCR-110-034) and PR-L2-6 the two Entry Offering admin templates.
-    expect(ALLOWED_ROUTES).toHaveLength(58);
+    // templates (API-TKT-001 / 002、UCR-110-034). PR-L1-5c adds the QR template (API-TKT-003、UCR-110-035), and PR-L2-6 the two
+    // Entry Offering admin templates.
+    expect(ALLOWED_ROUTES).toHaveLength(59);
   });
 
   it("a route added after createApp is not in the registry and is logged as '/'", async () => {
@@ -1699,6 +1723,10 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
     ["GET", "/api/v1/self/entry-tickets"],
     ["GET", "/api/v1/self/entry-tickets/:ticket_ref"],
     ["GET", "/api/v1/self/entry-tickets/:ticket_ref"],
+    // 仕様による変更（PR-L1-5c、UCR-110-035）: API-TKT-003 (guard + admission + handler).
+    ["GET", "/api/v1/self/entry-tickets/:ticket_ref/qr"],
+    ["GET", "/api/v1/self/entry-tickets/:ticket_ref/qr"],
+    ["GET", "/api/v1/self/entry-tickets/:ticket_ref/qr"],
     // PR-L2-4a / PR-L2-4b: the admin Role Assignment builder, in this order: API-ADM-ROL-001 (guard, query validator,
     // handler), API-ADM-ROL-002 (guard, body validator, admission, handler) and API-ADM-ROL-003 (guard, body validator,
     // reference check, admission, handler; the body since UCR-110-026). Always mounted: the app without its Role Assignment store answers 503.
@@ -1768,9 +1796,9 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
       // The twelve entries are contiguous.
       const start = all.findIndex(([, path]) => isRolPath(path));
       expect(all.slice(start, start + ROL_ENTRIES.length)).toEqual(ROL_ENTRIES);
-      // Directly before them is the last self route (the Entry Ticket detail; 仕様による変更（PR-L1-5b、UCR-110-034）);
+      // Directly before them is the last self route (the Entry QR; 仕様による変更（PR-L1-5c、UCR-110-035）);
       // directly after, the auth proxy or the health routes.
-      expect(all[start - 1]).toEqual(["GET", "/api/v1/self/entry-tickets/:ticket_ref"]);
+      expect(all[start - 1]).toEqual(["GET", "/api/v1/self/entry-tickets/:ticket_ref/qr"]);
       expect(
         all
           .slice(start + ROL_ENTRIES.length)
@@ -1789,9 +1817,9 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
       // The eleven entries are contiguous.
       const start = all.findIndex(([, path]) => isSalesPath(path));
       expect(all.slice(start, start + SALES_ENTRIES.length)).toEqual(SALES_ENTRIES);
-      // Directly before them is the last self route (the Entry Ticket detail since PR-L1-5b, UCR-110-034, mounted after the
-      // owner Order routes; the order list before it); after them, no self route.
-      expect(all[start - 1]).toEqual(["GET", "/api/v1/self/entry-tickets/:ticket_ref"]);
+      // Directly before them is the last self route (the Entry Ticket QR since PR-L1-5c, UCR-110-035, mounted after the
+      // Entry Ticket detail of PR-L1-5b and the owner Order routes); after them, no self route.
+      expect(all[start - 1]).toEqual(["GET", "/api/v1/self/entry-tickets/:ticket_ref/qr"]);
       expect(
         all
           .slice(start + SALES_ENTRIES.length)
@@ -1864,7 +1892,7 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
     );
   });
 
-  it("no staff or webhook path, no path under /api/v1/admin/role-assignments but the three Role Assignment routes (GET and POST /api/v1/admin/role-assignments, POST its deactivate path), no path under /api/v1/admin/entry-offerings but the three Entry Offering routes (GET /api/v1/admin/entry-offerings, GET and PATCH its :offering_ref path), no public path but the twelve public read paths (the eight of PR-L2-3 / PR-GK-4 and the four Karaoke ones of PR-GK-5, UCR-110-029) and no self path other than principal, profile, the purchase eligibility, the order list, the order detail and the Entry Ticket list and detail is mounted", () => {
+  it("no staff or webhook path, no path under /api/v1/admin/role-assignments but the three Role Assignment routes (GET and POST /api/v1/admin/role-assignments, POST its deactivate path), no path under /api/v1/admin/entry-offerings but the three Entry Offering routes (GET /api/v1/admin/entry-offerings, GET and PATCH its :offering_ref path), no public path but the twelve public read paths (the eight of PR-L2-3 / PR-GK-4 and the four Karaoke ones of PR-GK-5, UCR-110-029) and no self path other than principal, profile, the purchase eligibility, the order list, the order detail and the Entry Ticket list, detail and QR is mounted", () => {
     const publicReadPaths = [
       "/api/v1/public/event",
       "/api/v1/public/faqs",
@@ -1908,6 +1936,8 @@ describe("TC-DEV-API-002-002 route table and public surface of app.ts (DEV-API-0
             // 仕様による変更（PR-L1-5b、UCR-110-034）
             "/api/v1/self/entry-tickets",
             "/api/v1/self/entry-tickets/:ticket_ref",
+            // 仕様による変更（PR-L1-5c、UCR-110-035）
+            "/api/v1/self/entry-tickets/:ticket_ref/qr",
           ]).toContain(path);
       }
     }

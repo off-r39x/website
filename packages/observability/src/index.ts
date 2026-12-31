@@ -45,6 +45,8 @@ export const EVENT_NAMES = [
   "webhook.stripe.received",
   "webhook.resend.completed",
   "ticket.issuance.completed",
+  "ticket.consistency_check.completed",
+  "qr.provisioning.completed",
   "qr.rotation.completed",
   "checkin.entry.completed",
   "karaoke.hold.completed",

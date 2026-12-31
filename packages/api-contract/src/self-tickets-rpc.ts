@@ -4,19 +4,22 @@ import { envelope } from "./envelope.ts";
 import {
   type EntryTicketDetail,
   type EntryTicketList,
+  type EntryTicketQr,
   entryTicketDetailResponseSchema,
   type entryTicketListQuerySchema,
   entryTicketListResponseSchema,
+  entryTicketQrResponseSchema,
 } from "./schemas/entry-tickets.ts";
 
 // Only `in` is declared, as for the public queries: validateQuery stores the parsed query outside Hono's validated data.
 type TicketListQueryInput = { in: { query?: z.input<typeof entryTicketListQuerySchema> } };
 const TICKET_LIST = "/api/v1/self/entry-tickets";
 const TICKET_DETAIL = "/api/v1/self/entry-tickets/:ticket_ref";
+const TICKET_QR = "/api/v1/self/entry-tickets/:ticket_ref/qr";
 
 /**
- * SPEC-110 §33: the signed-in owner's Entry Ticket reads, API-TKT-001 (the list) and API-TKT-002 (the detail). The
- * server mounts this same builder (DEV-API-002).
+ * SPEC-110 §33: the signed-in owner's Entry Tickets, API-TKT-001 (the list), API-TKT-002 (the detail) and API-TKT-003
+ * (the QR). The server mounts this same builder (DEV-API-002).
  */
 export function createSelfEntryTicketsRpc<E extends Env>(dependencies: {
   requestId: (c: Context<E>) => string;
@@ -30,6 +33,12 @@ export function createSelfEntryTicketsRpc<E extends Env>(dependencies: {
   detail: {
     guard: MiddlewareHandler<E>;
     load: (c: Context<E>) => Promise<EntryTicketDetail>;
+  };
+  /** API-TKT-003. No query is read. `admission` is the owner-safe lookup and Stage 3 of the rate limit. */
+  qr: {
+    guard: MiddlewareHandler<E>;
+    admission: MiddlewareHandler<E>;
+    load: (c: Context<E>) => Promise<EntryTicketQr>;
   };
 }) {
   return new Hono<E>()
@@ -51,6 +60,15 @@ export function createSelfEntryTicketsRpc<E extends Env>(dependencies: {
         envelope(
           entryTicketDetailResponseSchema,
           await dependencies.detail.load(c),
+          dependencies.requestId(c),
+        ),
+      ),
+    )
+    .get(TICKET_QR, dependencies.qr.guard, dependencies.qr.admission, async (c: Context<E>) =>
+      c.json(
+        envelope(
+          entryTicketQrResponseSchema,
+          await dependencies.qr.load(c),
           dependencies.requestId(c),
         ),
       ),

@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-100
 title: Database Design
-version: 2.17.0
+version: 2.19.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -1753,7 +1753,11 @@ WHERE resolved_at IS NULL;
 
 `SPEC-150` `REL-PAY-017` のCase（Business Confirmation transactionで前提が成り立たず確定しない場合）は、対象FKに確定しようとしたOrderの `order_id` と、確定の根拠のPayment Bindingの `payment_binding_id` の両方を使い、`details` は `{"condition": ...}` だけとする（`REL-REC-021`。値の一覧は `REL-PAY-017`）。本書は列・CHECK・indexを追加しない。
 
-Trace: `BR-ORD-010`, `PAY-REC-*`, `TQR-REC-*`, `KRK-REC-*`, `REL-AUTH-005`, `REL-AUTH-009`, `REL-PAY-015`, `REL-PAY-017`, `REL-REC-016〜021`.
+`SPEC-150` `REL-PAY-018`・`REL-PAY-019` のCase（Webhookで確定へ進まない場合）のうち、`condition` のあるものは `REL-PAY-017` のCaseと同じ対象FK（Orderの `order_id` と、EventのSession IDのPayment Bindingの `payment_binding_id`）と `details`（`{"condition": ...}`）を使う（`REL-REC-021`）。未支払側の終端のOrderへの支払の成功のCaseは、同じ2つの対象FKを使い、`details` は `{}` とする（`REL-REC-022`）。Payment Bindingへ解決できないSession（`REL-WHK-010`）は、対象FKがないためCaseを作らない（上のCHECK）。本書は列・CHECK・indexを追加しない。
+
+Entry Ticketの `SPEC-150` `REL-TQR-007` のCase（Active QR Tokenを復元できない場合）は、対象FKにそのTicketの `entry_ticket_id` だけを使い、`details` は `{"condition": ...}` だけとする（`REL-REC-023`。値の一覧は同規則）。本書は列・CHECK・indexを追加しない。
+
+Trace: `BR-ORD-010`, `PAY-REC-*`, `TQR-REC-*`, `KRK-REC-*`, `REL-AUTH-005`, `REL-AUTH-009`, `REL-PAY-015`, `REL-PAY-017`, `REL-PAY-018`, `REL-PAY-019`, `REL-WHK-010`, `REL-TQR-007`, `REL-REC-016〜023`.
 
 ## 43.1 `app.idempotency_records`
 
@@ -1950,12 +1954,16 @@ Entry／Goodsの全購入開始経路（単品互換APIを含む）は、Profile
 | Checkout Attempt create / recovery（`SPEC-110` §29 手順4） | Order `FOR UPDATE` → 最新のAttempt `FOR UPDATE` | READ COMMITTED | 同じOrderの並行要求はOrderのrow lockで直列化し、`UNIQUE(order_id, attempt_no)` は最後の防御とする。起点から60秒以内の `PENDING` を見た要求はProviderを呼ばず何も変えない（`SPEC-150` `REL-PAY-013`） |
 | Checkout Binding + Order AWAITING_PAYMENT | Order `FOR UPDATE` → Attempt `FOR UPDATE`; KaraokeはHold/Slotもlock | READ COMMITTED | active binding partial unique; 30m generated deadline; exact Karaoke time predicate |
 | Entry Business Confirmation | Order → Allocation → Offering locks | READ COMMITTED | ticket `(item, ordinal)` unique; allocation conditional commit。lockの後に確かめる前提（`SPEC-150` `REL-PAY-017`）が成り立たなければ確定せず、Orderの `REVIEW_REQUIRED` への変更（既に `REVIEW_REQUIRED` なら変えない）とCase、Webhookから呼ばれた場合はReceiptの `REVIEW_REQUIRED` を同じtransactionでcommitし、Allocation・counter・Ticket・Notification Request・Payment Bindingを変えない。Receiptの条件付き更新が0行の場合と、commitされていないと分かるDBの失敗（`COMMIT` より前の文のerror。前提の確認の後のPayment Bindingの `23505` を含む）は全体をrollbackする。`COMMIT` の結果が不明な場合（`COMMIT` への `57014`、`COMMIT` 送信後の接続断）は、確定とReviewのどちらのtransactionでも未commitと断定せず、`SPEC-150` `REL-DB-006`・`REL-DB-010` の `UNKNOWN_RESULT` に従う |
+| Webhook Review recording（`SPEC-150` `REL-PAY-018`） | Order `FOR UPDATE`（Payment Bindingは同じlockの下で読み直す。Allocation / Hold・counterはlockしない） | READ COMMITTED | Order（`AWAITING_PAYMENT`・`PREPARED` のときだけ `REVIEW_REQUIRED`）、Case（`ON CONFLICT (dedupe_key) DO NOTHING` に当たる文）、Receiptの条件付き更新を同じtransactionでcommitし、Allocation・counter・権利・Notification Request・Payment Bindingを変えない。Receiptの条件付き更新が0行なら全体をrollbackする |
 | Karaoke Business Confirmation | Order → Hold → Slot locks | READ COMMITTED | Reservation item/slot unique; Ticket reservation unique |
 | Goods Business Confirmation | Order → Allocation → Inventory → Goods Order Item | READ COMMITTED | inventory CHECK; allocation conditional commit |
 | Combined Business Confirmation | §47の既存Order共通順 | READ COMMITTED | 全Entry Allocation COMMITTED＋全Ticket発行＋全Goods Allocation COMMITTED＋全Goods Item FULFILLABLE＋Order CONFIRMEDを一括Commit。不成立なら部分権利をCommitせず既存Recovery契約へ |
 | Combined payment failure / cancel / expiry | §47の既存Order共通順 | READ COMMITTED | 当該Orderの全HELD Allocation解放・counter更新・Goods未払Item取消を一括Commit。COMMITTED Allocationを解放しない。counterが不足すれば何も変えず `SPEC-150` `REL-REC-018` |
 | Payment failure / cancel / expiry resource release | Order → Allocation/Inventory or Hold/Slot（Goodsは§47の既存Order共通順で、Goods Order Itemを最後） | READ COMMITTED | release only from HELD/ACTIVE; counter update only winner。Goods Orderは当該Orderの `PENDING_PAYMENT` のGoods Order Itemを `CANCELED` にする（`SPEC-030` §16.3、`UCR-030-003`）。Entry / Goodsのcounterが不足すれば何も変えず `SPEC-150` `REL-REC-018` |
 | Reservation cancellation | Karaoke Ticket → Reservation | READ COMMITTED | common Ticket VALID precondition; Slot remains SOLD |
+| Entry QR initial provisioning（`SPEC-110` `API-TKT-003`） | 明示のrow lockなし。Ticket `VALID`・Check-inなしを条件にしたconditional INSERT（FK検査がTicket rowへ `FOR KEY SHARE` を取り、Check-inの `FOR UPDATE` と直列化する）→ 別の1つの文でOwner・OrderのState・Ticket State・Check-in・Active Tokenを読み直し、対象でない、または `VALID` かつCheck-inなしでなければrollback | READ COMMITTED | `ux_qr_tokens_entry_active` をconflict targetに明示する。loserも同じ文の値で同じ判定を行い、`API-TKT-003` の4の検査（復元、key version）を通ったTokenだけを返す。`lookup_digest` の一意制約の競合は隠さず欠陥として扱う |
+| Entry QR復元不能のCaseの記録（`SPEC-150` `REL-REC-023`） | 明示のrow lockなし。Ticket State・Check-in・Active Tokenの読み直し → CaseのINSERT（FK検査がTicket rowへ `FOR KEY SHARE` を取り、QR Token rotationとCheck-inの `FOR UPDATE` と直列化する）→ 別の文で読み直し、起票の条件が成り立たなければINSERTを取り消す | READ COMMITTED | `ON CONFLICT (dedupe_key) DO NOTHING` に当たる文。既存Caseへ収束した場合はTicket rowをlockしない |
+| QR Token rotation（`SPEC-110` `API-ADM-TQR-001`） | Ticket `FOR UPDATE` → Active Tokenの失効 → 新しいTokenのINSERT | READ COMMITTED | active partial unique（`SPEC-150` `REL-TQR-003`） |
 | Entry Check-in | Entry Ticket `FOR UPDATE` | READ COMMITTED | Ticket unique Check-in; conditional VALID->USED |
 | Karaoke Check-in | Karaoke Ticket `FOR UPDATE` → Reservation row | READ COMMITTED | unique Check-in; time predicate; cancellation race serialized by Ticket lock |
 | Goods Handoff | Goods Order Item → Handoff `FOR UPDATE` | READ COMMITTED | one Handoff unique; PENDING conditional update |
@@ -2481,9 +2489,11 @@ Retry count、backoff、reconciliation、Review Case解消Runbookを定義する
 | UCR-150-007 | INCORPORATED | §20（`provider_request_started_at` を記録する時点と、`NULL` の意味。列・CHECKは変えない）、§48（Attemptの作成・回復のlockの順。Pull Request #137 のレビュー）。要求と理由は `SPEC-150` §67 |
 | UCR-150-008 | INCORPORATED | §43（Checkout Attemptの照合のCaseの対象FKと `details`。列・CHECK・indexは変えない）。要求と理由は `SPEC-150` §67 |
 | UCR-150-011 | INCORPORATED | §43（Business Confirmation transactionで確定しない場合のCaseの対象FKと `details`。列・CHECK・indexは変えない）、§48（Entry Business Confirmationの行の、確定しない場合にcommitする範囲、rollbackする範囲、`COMMIT` の結果が不明な場合の参照先。v2.17.0 で反映の漏れを補った）。要求と理由は `SPEC-150` §67 |
+| UCR-150-012 | INCORPORATED | §43（Webhookで確定へ進まない場合のCaseの対象FKと `details`、Payment Bindingへ解決できないSessionはCaseを作らないこと。列・CHECK・indexは変えない）、§48（Webhook Review recordingの行）。要求と理由は `SPEC-150` §67 |
 | UCR-070-004 | INCORPORATED | §21 `DB-PAY-008`（`stripe_payment_intent_id`・`stripe_charge_id`・`payment_completed_at`・`stripe_receipt_url` を書くtransactionと値。列・CHECK・indexは変えない）。要求と理由は `SPEC-070` §55 |
 | UCR-070-001 | INCORPORATED | §32（Karaokeの `expires_at <= slot.usage_end - 10分`、`expires_at <= hold_expires_at`、Stripeの `created` とDBの時計のずれの検証 `created >= 現在時刻 - 5分`。列・CHECK・generated columnの式は変えない）。要求と理由は `SPEC-070` §55 |
 | UCR-110-020 | INCORPORATED | §43.1 `DB-IDM-002`、§48（`API-ORD-002` でProvider操作の前に記録を確定するtransactionの位置。列・CHECK・indexは変えない）。要求と理由は `SPEC-110` §66 |
+| UCR-110-035 | INCORPORATED | §43（QR Tokenを復元できない場合のCaseの対象FKと `details`。列・CHECK・indexは変えない）、§48（Entry QR初回発行、復元不能のCaseの記録、QR Token rotationのtransaction）。要求と理由は `SPEC-110` §66 |
 | UCR-030-005 | INCORPORATED | §15.1〜§15.3・§17 の名称のCHECK（`DB-SAL-003`。`ck_entry_ticket_offerings_name`、`ck_karaoke_sales_configurations_name`、`ck_goods_name`、`ck_order_items_item_name_snapshot`）、§13.5 `DB-SEED-003` の販売設定の名称の検証（trim後の値の保存）。要求と理由は `SPEC-030` §28 |
 | UCR-030-006 | INCORPORATED | §9 `DB-MNY-003`（金額の上限のCHECK。`ck_entry_ticket_offerings_unit_amount_limit`、`ck_karaoke_sales_configurations_unit_amount_limit`、`ck_goods_unit_amount_limit`、`ck_order_items_unit_amount_limit`、`ck_order_items_line_total_amount_limit`、`ck_orders_total_amount_limit`）、§15.1〜§15.3・§16・§17の列の注記、§13.5 `DB-SEED-003` の販売設定の `unit_amount` の検証。要求と理由は `SPEC-030` §28 |
 | UCR-030-008 | INCORPORATED | §13.1 のEventの名称のCHECK（`ck_events_name_single_line`。CR・LFを含まない）、§13.5 `DB-SEED-003` のEventの名称の検証。要求と理由は `SPEC-030` §28 |

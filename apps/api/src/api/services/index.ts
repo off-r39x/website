@@ -119,6 +119,13 @@ export {
   readOwnOrderStatus,
 } from "./order-status.ts";
 export {
+  type OwnEntryQrAnswer,
+  type OwnEntryQrResult,
+  type OwnerTicketQrDeps,
+  type OwnerTicketQrStore,
+  readOwnEntryQr,
+} from "./owner-ticket-qr.ts";
+export {
   listOwnEntryTickets,
   type OwnerEntryTicketReadStore,
   readOwnEntryTicket,
