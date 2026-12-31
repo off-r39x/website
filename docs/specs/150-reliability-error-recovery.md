@@ -981,10 +981,6 @@ r150:PAY_LATE_SUCCESS_RESOURCE_REUSED:order:<order_public_ref>:epoch-<n>
 - 本書はこのCaseの収束条件を定めない。Orderは終端から変わらず、支払を返す操作（`SPEC-070` §38 は `CONFIRMED` を前提とする）がないため、`API-ADM-REC-007` は再検証不成立として `409 CONSISTENCY_REVIEW_REQUIRED` を返し、Caseはunresolvedのまま `SPEC-160` `OBS-ALT-023`・`OBS-ALT-024` の対象になる（`UCR-150-012` の範囲外の事項 (1)）。
 - 他の経路が同じreasonのCaseを作る場合も、このkeyを使う。
 
----
-
-# Part XV — Manual Recovery Runbooks
-
 **REL-REC-023:** `REL-TQR-007` のCase（読取りを許可したkey versionのActive QR Tokenを復元できない場合）の `dedupe_key` は次の形とする（`REL-REC-007` の具体化。`UCR-110-035`）。
 
 ```text
@@ -992,8 +988,8 @@ r150:TQR_TOKEN_CORRELATION_INCONSISTENT:entry_ticket:<ticket_public_ref>:epoch-<
 ```
 
 - primary entityはEntry Ticketとし、Caseの対象FKは `entry_ticket_id` だけとする（`SPEC-100` §43）。QR TokenはPublic Referenceを持たず、Active Tokenは1つのTicketに1件なので（`ux_qr_tokens_entry_active`）、Ticketをprimary entityにする。
-- `<ticket_public_ref>` は小文字のcanonical UUIDとする。`<n>` は、同じreason・同じTicketのresolved Case（`resolved_at IS NOT NULL`）の件数 + 1（10進、先頭0なし）とし、復元できないTokenを読んだ文と同じ文（同じsnapshot）で数える。TicketのrowをlockせずにQRを表示するため、`REL-REC-016` と同じ数え方にする。同時実行は同じ `<n>` を計算して `UNIQUE(dedupe_key)` で1件に収束し、観測とresolveが競合した場合は、resolveされたCaseへ収束する。resolve後の再発は `<n>+1` で新しいCaseになり、`<n>` が2以上の新しいCaseは `SPEC-160` `OBS-REC-005` の `RECURRENCE` とする（`REL-REC-013`）。
-- Caseを記録するtransactionの中で、Active Tokenと件数を1つの文で読み直して復元を試し、なお復元できない場合にだけ起票する（読取りとの間にrotationされたTokenについて起票しない）。INSERTは競合でtransactionを中止しない形（`ON CONFLICT (dedupe_key) DO NOTHING` に当たる文）で行い、INSERTしなかった場合は既存Caseを `dedupe_key` で読む。既存Caseがresolvedでも結果は同じとする。Caseをcommitしてからerrorを返す。`COMMIT` の結果が不明な場合は `503 DATABASE_TEMPORARY_FAILURE` とし、lifecycle eventを出さない（`SPEC-160` `OBS-REC-007`）。
+- `<ticket_public_ref>` は小文字のcanonical UUIDとする。`<n>` は、同じreason・同じTicketのresolved Case（`resolved_at IS NOT NULL`）の件数 + 1（10進、先頭0なし）とし、Caseを記録するtransactionの中でActive Tokenを読み直す文と同じ文（同じsnapshot）で数える。TicketのrowをlockせずにQRを表示するため、`REL-REC-016` と同じ数え方にする。同時実行は同じ `<n>` を計算して `UNIQUE(dedupe_key)` で1件に収束し、観測とresolveが競合した場合は、resolveされたCaseへ収束する。resolve後の再発は `<n>+1` で新しいCaseになり、`<n>` が2以上の新しいCaseは `SPEC-160` `OBS-REC-005` の `RECURRENCE` とする（`REL-REC-013`）。
+- Caseを記録するtransactionの中で、Active Tokenと件数を1つの文で読み直して復元を試し、なお復元できない場合にだけ起票する（読取りとの間にrotationされたTokenについて起票しない）。起票しなかった場合の応答は `SPEC-110` §33 `API-TKT-003` の4に従う。INSERTは競合でtransactionを中止しない形（`ON CONFLICT (dedupe_key) DO NOTHING` に当たる文）で行い、INSERTしなかった場合は既存Caseを `dedupe_key` で読む。既存Caseがresolvedでも結果は同じとする。Caseをcommitしてからerrorを返す。`COMMIT` の結果が不明な場合は `503 DATABASE_TEMPORARY_FAILURE` とし、lifecycle eventを出さない（`SPEC-160` `OBS-REC-007`）。
 - `details` は `{"condition": <condition>}` だけとする（`REL-REC-008`）。payload、復号した材料、digest、key version、鍵は入れない（`REL-TQR-011`）。`condition` は `dedupe_key` に含めず、既存Caseへ収束した再試行では `details` を更新しない。
 
 | `condition` | 意味 |
@@ -1004,6 +1000,10 @@ r150:TQR_TOKEN_CORRELATION_INCONSISTENT:entry_ticket:<ticket_public_ref>:epoch-<
 
 - 調査とpost-verification（`REL-REC-010`〜`REL-REC-012`）は、`details` によらず、対象FKのTicketの現在のActive Tokenを確かめる。次のどちらかを確かめた後にだけresolveする。(i) Active Tokenが、読取りを許可したkey versionで復元でき、lookup digestが一致する（§50 の鍵の復元、または §49 のrotationの後）。(ii) Ticketが終端のState（`USED`・`CANCELED`・`EXPIRED`）であり、QRを表示・受付に使わない。
 - 他の経路（Check-inのscan、§42 の照合、key migration）がEntry Ticketをprimary entityとして同じreasonのCaseを作る場合も、このkeyを使う（epochの件数を食い違わせないため）。`condition` の値を増やす場合は、UCRでこの表へ加えてから使う。
+
+---
+
+# Part XV — Manual Recovery Runbooks
 
 ## 45. Common Manual Recovery Rule
 
@@ -1603,7 +1603,7 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 - **Status:** `INCORPORATED`（本改訂 v3.4.0。プロジェクト所有者の決定、2026-12-31）。
 - 対象: §30（`REL-TQR-007`・`REL-TQR-010` の注記）、§43、§44（`REL-REC-023`）、§66。
 - 内容: `API-TKT-003` で保存したQR Tokenを復元できない場合のCaseの `dedupe_key`・対象FK・`details`・post-verificationを定め、要求の経路と §42 の照合の分担を明記した。新しいreason codeは追加していない。
-- 残作業: `TQR_CHECKIN_STATE_INCONSISTENT`・`TQR_KEY_MIGRATION_FAILED`・`SECURITY_KEY_VERSION_INCONSISTENT` の `dedupe_key` は、§42 の照合を実装するときに定める（`UCR-150-004`）。
+- 残作業: `TQR_CHECKIN_STATE_INCONSISTENT`・`TQR_KEY_MIGRATION_FAILED`・`SECURITY_KEY_VERSION_INCONSISTENT` の `dedupe_key` は、§42 の照合を実装するときに定める（`UCR-150-004`）。同じときに、(1) key migration（`REL-TQR-006`）が読取りを許可したkey versionの行を復号できない場合のreason（`TQR_TOKEN_CORRELATION_INCONSISTENT` と `TQR_KEY_MIGRATION_FAILED` のどちらか）と、(2) 行のkey versionが読取りを許可したversionより新しい場合（設定を戻した場合）を「QR key-version migration incomplete」の照合の対象に含めることを、明記する。
 
 ### UCR-140-003（SPEC-140起票）
 
