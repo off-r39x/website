@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-150
 title: Reliability, Error and Recovery
-version: 3.4.0
+version: 3.5.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -996,8 +996,9 @@ r150:TQR_TOKEN_CORRELATION_INCONSISTENT:entry_ticket:<ticket_public_ref>:epoch-<
 - 起票の条件は、QRを表示できるTicket（`SPEC-110` §33 `API-TKT-003` の1〜3に当たらない）の、読取りを許可したkey versionのActive Tokenを復元できないこととする。Caseを記録するtransactionの中で、この条件を次の順に2回確かめ、両方で成り立つ場合にだけ起票する（途中でrotationされたTokenについて起票しない）。
   1. INSERTの前に、Owner・OrderのState・Ticket State・Check-in・Active Token・件数を1つの文で読み直して復元を試す。条件が成り立たなければINSERTしない。
   2. CaseをINSERTする。Ticketを指すFKの検査がTicket rowへ `FOR KEY SHARE` を取り、`COMMIT` まで保持するため、rotation（`REL-TQR-003`）とCheck-in（`REL-TQR-008`）の `FOR UPDATE` と直列化する。先に始まったrotationがあればINSERTがその終了を待ち、INSERTの後に始まるrotationはCaseの `COMMIT` を待つ。
-  3. INSERTの後に、別の文（新しいsnapshot）で1と同じ値（件数を除く）を読み直して復元を試す。条件が成り立たなければ、INSERTを取り消してCaseを残さない（lifecycle eventも出さない）。
-- 起票しなかった場合の応答は、条件が成り立たないと分かった読み直しの値で、`SPEC-110` §33 `API-TKT-003` の4に従う。3の時点で既存Caseへ収束していた場合も同じ値で答え、その既存Caseを変えず、`DEDUPE` のlifecycle eventも出さない（表示できるTokenの観測であり、Caseの再観測ではないため）。
+  3. INSERTの後に、別の文（新しいsnapshot）で1と同じ値（件数を除く）を読み直して復元を試す。条件が成り立たなければ、またはActive Tokenが1で読んだものと別（rotationまたは再暗号化）であれば、INSERTを取り消してCaseを残さない（lifecycle eventも出さない）。
+- 3で別のTokenに替わっていて、そのTokenも復元できない場合（起票の条件が成り立つ場合）は、INSERTを取り消した後、同じtransactionの中で1から（件数も数え直して）1回だけやり直し、そのTokenの `condition` で記録する。替わる前のTokenの `condition` を残さない。やり直しの3でも、さらに別の復元できないTokenに替わっていた場合は、起票せず `503 DATABASE_TEMPORARY_FAILURE` とする（lifecycle eventを出さない。再要求が、そのときのTokenについて1から行う）。
+- 条件が成り立たず起票しなかった場合の応答は、そのことが分かった読み直しの値で、`SPEC-110` §33 `API-TKT-003` の4に従う。3の時点で既存Caseへ収束していた場合も同じ値で答え、その既存Caseを変えず、`DEDUPE` のlifecycle eventも出さない（表示できるTokenの観測であり、Caseの再観測ではないため）。
 - 3で条件が成り立った後に、既存Caseへ収束した要求（FKの検査がなく、Ticket rowをlockしない）の応答より先にrotationがcommitされても、新しいCaseは増えず、次の表示が新しいTokenを返す。
 - Ticket rowをlockした経路（Check-inなど）が同じkeyのCaseを同時に記録して `40P01` または `55P03` になった場合は、`REL-DB-001` に従いtransaction全体を1からやり直す。
 - INSERTは競合でtransactionを中止しない形（`ON CONFLICT (dedupe_key) DO NOTHING` に当たる文）で行い、INSERTしなかった場合は既存Caseを `dedupe_key` で読む。既存Caseがresolvedでも結果は同じとする。Caseをcommitしてからerrorを返す。`COMMIT` の結果が不明な場合は `503 DATABASE_TEMPORARY_FAILURE` とし、lifecycle eventを出さない（`SPEC-160` `OBS-REC-007`）。
@@ -1611,7 +1612,7 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 
 ### UCR-110-035（SPEC-110起票）
 
-- **Status:** `INCORPORATED`（本改訂 v3.4.0。プロジェクト所有者の決定、2026-12-31）。
+- **Status:** `INCORPORATED`（v3.4.0。プロジェクト所有者の決定、2026-12-31。本改訂 v3.5.0 で、Caseの記録の途中で別の復元できないTokenに替わった場合の扱いを `REL-REC-023` に加えた。Pull Request #223 のレビュー、プロジェクト所有者の決定、2027-01-01）。
 - 対象: §29（`REL-TQR-001`・`REL-TQR-003` の注記）、§30（`REL-TQR-007` の注記）、§31（`REL-TQR-010` の注記）、§43、§44（`REL-REC-023`）、§66。
 - 内容: `API-TKT-003` で保存したQR Tokenを復元できない場合のCaseの `dedupe_key`・対象FK・`details`・post-verificationを定め、要求の経路と §42 の照合の分担を明記した。Entry Ticketだけを対象とし、Karaoke TicketのCaseは未定として残した。Caseの記録とrotationは、INSERTのFK検査とrotationの `FOR UPDATE` で直列化する（Pull Request #222 のレビュー）。新しいreason codeは追加していない。
 - 残作業: `TQR_CHECKIN_STATE_INCONSISTENT`・`TQR_KEY_MIGRATION_FAILED`・`SECURITY_KEY_VERSION_INCONSISTENT` の `dedupe_key` は、§42 の照合を実装するときに定める（`UCR-150-004`）。同じときに、(1) key migration（`REL-TQR-006`）が読取りを許可したkey versionの行を復号できない場合のreason（`TQR_TOKEN_CORRELATION_INCONSISTENT` と `TQR_KEY_MIGRATION_FAILED` のどちらか）と、(2) 行のkey versionが読取りを許可したversionより新しい場合（設定を戻した場合）を「QR key-version migration incomplete」の照合の対象に含めることを、明記する。
