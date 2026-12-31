@@ -207,7 +207,7 @@ Checkout SessionとOrderのcorrelationはServer-sideで次を満たす。
 
 **PAY-CHK-004:** Clientが任意のOrder referenceをStripeへ直接設定できる経路を作らない。
 
-**PAY-CHK-005:** Webhook上のSession IDが内部Payment Bindingへ一意に解決できない、または複数Orderへ解決される場合、Orderを確定せずConsistency Failureとする。Webhookでの扱い（Webhook Receiptの結果、Consistency Review Caseを作らないこと）は `SPEC-150` `REL-WHK-010` が定める（`UCR-150-012`）。
+**PAY-CHK-005:** Webhook上のSession IDが内部Payment Bindingへ一意に解決できない、または複数Orderへ解決される場合、Orderを確定せずConsistency Failureとする。ただし、Payment Bindingへ解決できない `checkout.session.expired` は、失効したSessionでは支払が成立しない（`PAY-CHK-007`）ため、Consistency Failureとせず、Receiptを `IGNORED` とする。Webhookでの扱い（Webhook Receiptの結果、Consistency Review Caseを作らないこと）は `SPEC-150` `REL-WHK-010` が定める（`UCR-150-012`）。
 
 ## 11. Checkout Session lifetime
 
@@ -367,7 +367,7 @@ Stripe Eventの到着順序をDomain transition順序として信用しない。
 
 ## 19. Checkout success correlation / validation
 
-`checkout.session.completed` を受信しても、以下の1〜10をすべて検証できるまでPayment successとしてBusiness Confirmationへ進めない。11・12はBusiness Confirmation transactionの中で、lockの取得の後に検証し、成り立たなければ確定しない（transactionの前には止めない。`PAY-WHK-017`、`SPEC-150` `REL-PAY-017`）。
+`checkout.session.completed` を受信しても、以下の1〜10（4のうちOrderのPurposeを除く）をすべて検証できるまでPayment successとしてBusiness Confirmationへ進めない。11・12と、4のうちOrderのPurposeは、Business Confirmation transactionの中で、lockの取得の後に検証し、成り立たなければ確定しない（transactionの前には止めない。`PAY-WHK-017`、`SPEC-150` `REL-PAY-017`）。
 
 1. Webhook署名が有効
 2. Event environment（`livemode`）が当該システム環境のStripe modeと一致し、トップレベルの `account` が欠落またはnullである（§8。いずれも §17.1 手順3で確認する。満たさないEventはReceiptを作らずに拒否され、本節の検証へ進まない。`PAY-WHK-015`）
@@ -386,9 +386,9 @@ Stripe Eventの到着順序をDomain transition順序として信用しない。
 
 **PAY-WHK-015:** amount / currency / correlationの不一致は通常成功として補正せず、Orderが許可する場合 `REVIEW_REQUIRED`、Terminal OrderならConsistency Review Caseへ送る。Webhookでのreason・`condition`・Orderの扱い・Webhook Receiptの結果は `SPEC-150` `REL-PAY-018` が定める（`UCR-150-012`）。Eventの `livemode` が当該環境のStripe modeと一致しない場合と、トップレベルの `account` が欠落・nullのいずれでもない場合（§8）は、§17.1 手順3で拒否し、Webhook Receiptを作らず、`REVIEW_REQUIRED`・Consistency Review Caseにしない（応答は `SPEC-110` §32）。
 
-**PAY-WHK-017:** 上の1〜10は、Business Confirmation transactionの前に確かめる（`SPEC-110` §32 手順3〜14）。11と12はBusiness Databaseの中の状態で、並行する確定・解放と競合するためlockの下でしか正しく判定できないので、Business Confirmation transactionがlockの取得の後に `SPEC-150` `REL-PAY-017` で確かめる（11は `PAYMENT_REFERENCE_CONFLICT`、12はEntryでは `ALLOCATION_NOT_HELD`・`OFFERING_COUNTER_INSUFFICIENT`。Karaoke・Goods・複合の12は、それぞれの確定の前に同条の表へ加える `condition`）。transactionの前の検証は、11・12を理由に確定を止めない。11・12が成り立たない場合は、確定せず、Order・Consistency Review Case・Webhook Receiptを `REL-PAY-017` に従って記録する（`UCR-150-011`）。11のうちCheckout Sessionが別のOrderに使われていないことは、Payment Bindingの一意性（`SPEC-100` `DB-PAY-002`）により3で確かめられる。
+**PAY-WHK-017:** 上の1〜10は、4のうちOrderのPurposeを除き、Business Confirmation transactionの前に確かめる（`SPEC-110` §32 手順3〜14）。OrderのPurposeは、呼ぶBusiness Confirmation transactionのPurposeとの比較であり、確定のtransactionがlockの取得の後に `SPEC-150` `REL-PAY-017` の `ORDER_PURPOSE_MISMATCH` で確かめる（transactionの前の検証はPurposeを理由に確定を止めず、成り立たない場合は下の11・12と同じく `REL-PAY-017` に従ってOrder・Consistency Review Case・Webhook Receiptを記録する。`UCR-150-011`）。11と12はBusiness Databaseの中の状態で、並行する確定・解放と競合するためlockの下でしか正しく判定できないので、Business Confirmation transactionがlockの取得の後に `SPEC-150` `REL-PAY-017` で確かめる（11は `PAYMENT_REFERENCE_CONFLICT`、12はEntryでは `ALLOCATION_NOT_HELD`・`OFFERING_COUNTER_INSUFFICIENT`。Karaoke・Goods・複合の12は、それぞれの確定の前に同条の表へ加える `condition`）。transactionの前の検証は、11・12を理由に確定を止めない。11・12が成り立たない場合は、確定せず、Order・Consistency Review Case・Webhook Receiptを `REL-PAY-017` に従って記録する（`UCR-150-011`）。11のうちCheckout Sessionが別のOrderに使われていないことは、Payment Bindingの一意性（`SPEC-100` `DB-PAY-002`）により3で確かめられる。
 
-4のうち、Purposeは確定のtransactionが `SPEC-150` `REL-PAY-017` の `ORDER_PURPOSE_MISMATCH` で、Checkout AttemptとOrderの関係はPayment Binding（`SPEC-100` §21 の `checkout_attempt_id -> order_id`）で確かめ、CustomerはSessionの値と照合しない（`PAY-WHK-014`）。6・7が成り立たない（server-to-serverで取り直したSessionが `complete`・`paid` でない）場合は、確定へ進まず一時失敗として扱う。5・8・9・10が成り立たない場合とPayment Bindingが非activeの場合の扱いは `SPEC-150` `REL-PAY-018` が定める（`UCR-150-012`）。
+4のうち、Purposeは確定のtransactionがlockの取得の後に `SPEC-150` `REL-PAY-017` の `ORDER_PURPOSE_MISMATCH` で（transactionの前の検証の例外。`PAY-WHK-017`）、Checkout AttemptとOrderの関係はPayment Binding（`SPEC-100` §21 の `checkout_attempt_id -> order_id`）で確かめ、CustomerはSessionの値と照合しない（`PAY-WHK-014`）。6・7が成り立たない（server-to-serverで取り直したSessionが `complete`・`paid` でない）場合は、確定へ進まず一時失敗として扱う。5・8・9・10が成り立たない場合とPayment Bindingが非activeの場合の扱いは `SPEC-150` `REL-PAY-018` が定める（`UCR-150-012`）。
 
 ## 20. `checkout.session.expired`
 
@@ -419,7 +419,7 @@ Payment successのBusiness Causeは **`(Order, authoritative Stripe payment resu
 
 **PAY-CFM-005:** 既存の正規Ticket / Reservation / Allocation / Goods stateが既に同じBusiness Causeから成立している場合、retryはそれを再利用し、新しい重複Entityを作らない。
 
-**PAY-CFM-015:** Order `CONFIRMED` と同じtransactionで、確定の根拠のPayment Bindingに、Stripe上の成功Payment（PaymentIntentとCharge）とのcorrelation、支払の完了時刻、Receipt URLを記録する（`SPEC-100` `DB-PAY-008`、`UCR-070-004`）。値は、確定を呼ぶ経路（`SPEC-110` §32 手順13のWebhook、`SPEC-150` §42 の照合、`SPEC-110` `API-ADM-REC-004`）が、確定の前にStripeからserver-to-serverで取り直したCheckout Sessionと、そのPaymentIntent、そのPaymentIntentの `latest_charge` のChargeの値とする。Browserの戻り、Clientの入力、Webhookのpayloadだけの値を使わない。Checkout Sessionが支払済みで完了している（`PAY-CHK-007`）のに、PaymentIntentがない、PaymentIntentの `status` が `succeeded` でない、`latest_charge` がない、またはそのChargeの `status` が `succeeded` でない場合は、成功Paymentを確かめられないものとして確定へ進めない（一時失敗として扱い、Orderを変えない。Webhookでは `SPEC-150` §27 の内部retry、照合では次のcadenceで再評価する）。既に別の値が記録されている場合と、同じPaymentIntent・Chargeが別のPayment Bindingにある場合は、確定せずReviewとする（`SPEC-150` `REL-PAY-017`）。既に `CONFIRMED` のOrder（`PAY-CFM-005`）の再試行では記録し直さない。
+**PAY-CFM-015:** Order `CONFIRMED` と同じtransactionで、確定の根拠のPayment Bindingに、Stripe上の成功Payment（PaymentIntentとCharge）とのcorrelation、支払の完了時刻、Receipt URLを記録する（`SPEC-100` `DB-PAY-008`、`UCR-070-004`）。値は、確定を呼ぶ経路（`SPEC-110` §32 手順13のWebhook、`SPEC-150` §42 の照合、`SPEC-110` `API-ADM-REC-004`）が、確定の前にStripeからserver-to-serverで取り直したCheckout Sessionと、そのPaymentIntent、そのPaymentIntentの `latest_charge` のChargeの値とする。Browserの戻り、Clientの入力、Webhookのpayloadだけの値を使わない。Checkout Sessionが支払済みで完了している（`PAY-CHK-007`）のに、PaymentIntentがない、PaymentIntentの `status` が `succeeded` でない、`latest_charge` がない、またはそのChargeの `status` が `succeeded` でない場合は、成功Paymentを確かめられないものとして確定へ進めない（一時失敗として扱い、Orderを変えない。Webhookでは `SPEC-150` §27 の内部retry、照合では次のcadenceで再評価する）。ただし、`checkout.session.completed` の処理（`SPEC-150` `REL-PAY-018`）で同条の表の `condition`（Payment Bindingの非active、Sessionの `mode`・金額・通貨・correlationの不一致）が成り立つ場合は、この一時失敗と同時に成り立っても、同条に従って確定のtransactionを呼ばずにReviewとする。表の判定は取り直したSessionとPayment Binding・Order・Checkout Attemptの値だけで決まり、確定しないため成功Paymentを確かめる必要がないからである（`UCR-150-012`）。既に別の値が記録されている場合と、同じPaymentIntent・Chargeが別のPayment Bindingにある場合は、確定せずReviewとする（`SPEC-150` `REL-PAY-017`）。既に `CONFIRMED` のOrder（`PAY-CFM-005`）の再試行では記録し直さない。
 
 ## 22. Entry Ticket confirmation
 
@@ -1014,7 +1014,7 @@ CSRF / CORS / CSP / rate limit / secret rotation / key management等の詳細は
 
 `SPEC-150` `UCR-150-011`（Business Confirmation transactionの前提とConsistency Review Case）を、v2.7.0 で §19 `PAY-WHK-017` へ反映した。§19 の11・12は、transactionの前ではなく、確定のtransactionがlockの後に `SPEC-150` `REL-PAY-017` で確かめる（Pull Request #173 のレビューを受けて、§19 の「すべて検証できるまでBusiness Confirmationへ進めない」と、transactionの中でCaseを記録する規則の順序を合わせた）。要求・理由・検討した別案は `SPEC-150` §67 に記録した。
 
-`SPEC-150` `UCR-150-012`（Webhookで確定しない分岐のCase・Receipt・Order）を、v2.8.0 で §10（3のcorrelationの値を必須にした。`PAY-CHK-005`）、§18 `PAY-WHK-013`、§19（4・6・7の扱いと `PAY-WHK-015`）、§20（`PREPARED` の扱い、`REVIEW_REQUIRED` の箇条、矛盾の定義）へ反映した。Order State、Event set、`PAY-CFM-015` の一時失敗は変えない。要求・理由・検討した別案は `SPEC-150` §67 に記録した。
+`SPEC-150` `UCR-150-012`（Webhookで確定しない分岐のCase・Receipt・Order）を、v2.8.0 で §10（3のcorrelationの値を必須にした。`PAY-CHK-005`）、§18 `PAY-WHK-013`、§19（4・6・7の扱い、冒頭と `PAY-WHK-017` に4のうちOrderのPurposeをtransactionの前の検証の例外とすること、`PAY-WHK-015`）、§20（`PREPARED` の扱い、`REVIEW_REQUIRED` の箇条、矛盾の定義）へ反映した。Order State、Event setは変えない。`PAY-CFM-015` の一時失敗は、`REL-PAY-018` の表の `condition` が同時に成り立つ場合に表を優先する例外を加えたほかは変えない。要求・理由・検討した別案は `SPEC-150` §67 に記録した。
 
 `SPEC-140` `UCR-140-005`（署名検証の成功の後の拒否）を、v2.5.0 で §17.1 手順3、§19 の2、`PAY-WHK-015`、§54 項目34へ反映した。`livemode` の不一致は §17.1 手順3でReceiptを作らずに拒否し、Reviewへ送らない。amount / currency / correlationの不一致のReviewは変えない。要求・理由・検討した別案は `SPEC-140` §101.11 に記録した。
 

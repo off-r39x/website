@@ -933,9 +933,9 @@ Check-in transactionがCommitした後、responseがClientへ届かなかった�
 | Token relationが存在するがTicket不存在 | `CONSISTENCY_REVIEW_REQUIRED` |
 | Active Tokenが同一Ticketに複数 | `CONSISTENCY_REVIEW_REQUIRED`。どれかを便宜的に採用しない |
 | encrypted token materialが復元不能、または復元したTokenのlookup digestが不一致（読取りを許可したkey version） | Customer QR表示Failure。`CONSISTENCY_REVIEW_REQUIRED`。Ticket state変更なし。新しいTokenを自動発行しない |
-| Tokenのkey versionが読取りを許可したversionにない | Customer QR表示Failure（一時Failure）。Ticket state変更なし。新しいTokenを自動発行しない |
+| Entry TicketのTokenのkey versionが読取りを許可したversionにない | Customer QR表示Failure（一時Failure）。Ticket state変更なし。新しいTokenを自動発行しない |
 
-復元できない場合の応答は `SPEC-110` `API-TKT-003`、Caseは `SPEC-150` `REL-REC-023` とする。
+Entry Ticketで復元できない場合の応答は `SPEC-110` `API-TKT-003`、Caseは `SPEC-150` `REL-REC-023` とする。Karaoke Ticketの応答とCaseは未定であり、`SPEC-110` `API-KRK-SELF-003` を実装する前に定める。
 
 **TQR-REC-004:** Correlation Failureを解消するためTicket Owner、Ticket State、Check-inを推測変更しない。
 

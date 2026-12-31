@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-140
 title: Security Specification
-version: 2.10.0
+version: 2.12.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -662,7 +662,12 @@ Public APIをBrowser direct readへ開放する必要がある場合も、Origin
 
 ## 35. HTTP method / request semantics
 
-**SEC-API-021:** `GET` / `HEAD`でDomain mutationを実行しない。
+**SEC-API-021:** `GET` / `HEAD`でDomain mutationを実行しない。例外は、`SPEC-110` §33 `API-TKT-003`（同じ処理をする `HEAD` を含む）が行う次の2つの書込みだけとする（`UCR-110-035`）。
+
+- Active QR TokenがないEntry Ticketへの初回のQR Token発行（`SPEC-080` `TQR-TOK-010`）
+- 復元できないQR TokenのConsistency Review Caseの記録（`SPEC-150` `REL-REC-023`）
+
+どちらも、owner-safe lookupとRate Limitの後に行い、再読込と並行要求では同じBusiness Causeの1件に収束し、Order・Ticket・Check-inのStateを変えない。他のOperationは、この例外を根拠に `GET` / `HEAD` で書き込まない。Karaoke QR（`SPEC-110` `API-KRK-SELF-003`）の初回発行の扱いは、そのOperationを実装する前に定める。
 
 **SEC-API-022:** unsupported methodは`405 METHOD_NOT_ALLOWED`（`Allow` header付き）、unsupported content typeは`415 UNSUPPORTED_MEDIA_TYPE`、invalid JSON / syntaxは`400 MALFORMED_REQUEST`とし（`SPEC-110` §21）、これらをDomain state conflictへ誤分類しない。405 / 415 のHTTP statusだけを上書きして別の公開エラーコードを返さない。
 
@@ -883,7 +888,7 @@ QR key rotationはPart XIを使用する。Active Tokenが旧versionで存在す
 
 ## 50. Webhook stale / replay / livemode
 
-**SEC-PAY-011:** signatureがvalidでも、Payment Bindingが一意に解決不能、amount / currency mismatch、unexpected stateの場合はBusiness Confirmationを行わずReview boundaryへ送る。Eventの `livemode` が当該環境のStripe modeと一致しない場合と、トップレベルの `account` が欠落・nullのいずれでもない場合（`SPEC-070` §8）は、Review boundaryへ送らず、`SEC-PAY-012` のとおり拒否する。
+**SEC-PAY-011:** signatureがvalidでも、Payment Bindingが一意に解決不能、amount / currency mismatch、unexpected stateの場合はBusiness Confirmationを行わずReview boundaryへ送る。ただし、Payment Bindingへ解決できない `checkout.session.expired` は、Review boundaryへ送らず、Business Databaseの業務の行を変えずにReceiptを `IGNORED` とする（`SPEC-150` `REL-WHK-010`、`UCR-150-012`）。失効したSessionでは支払が成立せず（`SPEC-070` `PAY-CHK-007`）、Business Confirmationの対象がないためである。Payment Bindingへ解決できない `checkout.session.completed` はReview boundaryへ送る。Eventの `livemode` が当該環境のStripe modeと一致しない場合と、トップレベルの `account` が欠落・nullのいずれでもない場合（`SPEC-070` §8）は、Review boundaryへ送らず、`SEC-PAY-012` のとおり拒否する。
 
 **SEC-PAY-012:** 各環境で、verified Stripe Eventの `livemode` が当該環境のStripe mode（`SPEC-180` §8.1・§30。`production` は `true`、`staging`・`development`・`test` は `false`）と一致することを要求する。一致しないEventは、署名検証の成功の後にJSONとして読めないEvent、provider eventの形を満たさないEvent、トップレベルの `account` が欠落・nullのいずれでもないEventとともに、`SPEC-110` §32 手順5のとおり `400 WEBHOOK_SIGNATURE_INVALID` で拒否し、Webhook Receiptを作らず、Business Databaseを読み書きせず、Review boundaryへ送らない。Test-mode EventでProduction Orderを更新しない。
 
@@ -1972,6 +1977,22 @@ Stripe Webhookの受信の実装計画（PR-L1-4a）で、署名検証の成功�
 - **追記（PR #165 のレビュー、利用者の決定、2026-12-22）:** `SPEC-120` がWebhookのreceiptをeventごとにしたため、§64 `SEC-EML-014` のdedupeのUNIQUEを `(provider_event_key, event_index)` にした（`SPEC-120` §28.1、§41）。
 - **追記（G-d9。利用者の決定、2026-12-21）:** S-5で、ZeptoMailの再配信は最初の配信の `ts` と署名のまま届くと分かったため、§64 `SEC-EML-013` のtoleranceを過去24時間・未来300秒にし、§98 項目6を合わせた。
 - **残作業:** 署名の入力とkeyの変換はS-0で確認した（テスト配信と実際の送信。`SPEC-120` §28）。鍵の入れ替えの挙動はS-6で確認した（変えた後の新しい配信はnew key、変える前に失敗した配信の再配信はold keyの署名のまま届く）。`x-trans-secret`・`subscription-key` headerの値の性質は `SPEC-120` `OPEN-MAIL-5` で確定する。実装はL3-1a・L3-2で行う。
+
+### 101.15 UCR-150-012 — INCORPORATED
+
+`SPEC-150` が起票したWebhookで確定しない支払の扱い（`UCR-150-012`、`SPEC-150` §67）のうち、本書が所有する部分を本改訂（v2.11.0）で反映した。現在の契約は本文を正とする。
+
+- **Status:** `INCORPORATED`（`SPEC-150 v3.3.0` `REL-WHK-010`、`SPEC-140 v2.11.0`）
+- **本書側反映:** `SEC-PAY-011`（Payment Bindingへ解決できない `checkout.session.expired` をReview boundaryへ送らず、Receiptを `IGNORED` とする例外。Pull Request #221 のレビューを受けてプロジェクト所有者が決定した）。
+- **残作業:** 実装は PR-L1-4c（`SPEC-110` `API-WHK-001`）で行う。
+
+### 101.16 UCR-110-035 — INCORPORATED
+
+`SPEC-110` が起票したEntry QRの表示と初回発行（`UCR-110-035`、`SPEC-110` §66）のうち、本書が所有する部分を本改訂（v2.12.0）で反映した。現在の契約は本文を正とする。
+
+- **Status:** `INCORPORATED`（`SPEC-110 v2.46.0` §33、`SPEC-140 v2.12.0`。プロジェクト所有者の決定、2026-12-31）
+- **本書側反映:** §35 `SEC-API-021`（`GET` / `HEAD` でDomain mutationを実行しない規則に、`API-TKT-003` の初回発行と、復元できないTokenのCaseの記録だけを例外として加えた）。`API-KRK-SELF-003` の初回発行は本UCRの範囲外で、未定として残した。QRの暗号・鍵・cache headerの規則（§53〜§57、`SEC-WEB-009`）は変えない。
+- **残作業:** 実装は PR-L1-5c（`SPEC-110` `API-TKT-003`）で行う。
 
 ---
 
