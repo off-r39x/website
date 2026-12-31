@@ -182,7 +182,7 @@ function assemble(config: ServerConfig, overrides: BootstrapOverrides) {
     purchaseEligibility: createPurchaseEligibilityRepository(database.pool),
     ownerOrders: createOwnerOrderReadRepository(database.pool),
     ownerTickets: createOwnerTicketReadRepository(database.pool),
-    // API-TKT-003: the keyring is the parsed Secret configuration (SEC-QR-006); nothing else reads it.
+    // API-TKT-003: the keyring is the parsed Secret configuration (SPEC-180 §26); nothing else reads it.
     ownerTicketQr: {
       store: createOwnerTicketQrRepository(database.pool),
       keyring: config.qrKeyring,

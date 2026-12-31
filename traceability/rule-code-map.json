@@ -350,7 +350,7 @@
         "apps/web/src/features/mypage/qr-model.ts",
         "apps/web/src/features/mypage/entry-qr-page.tsx",
         "apps/web/src/features/mypage/karaoke-qr-page.tsx",
-        "apps/api/src/api/services/owner-ticket-qr.ts",
+        "packages/db/src/transactions/owner-ticket-qr.ts",
         "apps/api/src/api/routes/self-tickets.ts"
       ],
       "test_case_ids": [
@@ -368,8 +368,8 @@
         "TC-PG-MYP-010-702",
         "TC-PG-MYP-010-703",
         "TC-SEC-QR-013-701",
-        "TC-DB-TQR-002-002",
-        "TC-SEC-QR-012-001"
+        "TC-TQR-DSP-001-001",
+        "TC-TQR-DSP-005-001"
       ],
       "notes": "implementation mapping only: QR presentable only for valid ticket; purpose titles; S2 mock backend; S8 Mypage (UI mock): implementation mapping only; not API / DB / provider coverage"
     },
@@ -2052,13 +2052,15 @@
         "apps/web/src/features/mypage/entry-qr-page.tsx",
         "apps/web/src/features/mypage/karaoke-qr-page.tsx",
         "apps/web/src/presentation/components/qr-placeholder.tsx",
-        "apps/web/src/config/mypage-routes.ts"
+        "apps/web/src/config/mypage-routes.ts",
+        "apps/api/src/api/cache-control.ts"
       ],
       "test_case_ids": [
         "TC-PG-MYP-007-101",
         "TC-SEC-QR-013-601",
         "TC-PG-MYP-001-612",
-        "TC-SEC-QR-013-701"
+        "TC-SEC-QR-013-701",
+        "TC-SEC-WEB-009-003"
       ],
       "notes": "implementation mapping only: UI mock test double (not API/DB/provider coverage); S8 Mypage (UI mock): implementation mapping only; not API / DB / provider coverage"
     },
@@ -8432,7 +8434,7 @@
         "TC-SEC-DB-001-021",
         "TC-TQR-TOK-014-001",
         "TC-DB-TQR-002-002",
-        "TC-SEC-QR-012-001"
+        "TC-SEC-QR-001-002"
       ],
       "notes": "implementation mapping only: app.qr_tokens has no plaintext column: a 32-byte unique lookup_digest (ck_qr_tokens_lookup_digest_length, uq_qr_tokens_lookup_digest) and the bytea protected_token_material only"
     },
@@ -8505,8 +8507,12 @@
     },
     {
       "rule_id": "SEC-QR-001",
-      "code_paths": ["packages/security/src/qr/errors.ts"],
-      "test_case_ids": ["TC-SEC-QR-001-001"],
+      "code_paths": [
+        "packages/security/src/qr/errors.ts",
+        "apps/api/src/api/services/owner-ticket-qr.ts",
+        "apps/api/src/api/routes/self-tickets.ts"
+      ],
+      "test_case_ids": ["TC-SEC-QR-001-001", "TC-DB-TQR-002-002", "TC-SEC-QR-001-002"],
       "notes": "implementation mapping only: pure QR crypto in packages/security; no DB or API use until PR-L1-5c"
     },
     {
@@ -8534,7 +8540,7 @@
         "packages/security/src/qr/errors.ts",
         "apps/api/src/api/services/owner-ticket-qr.ts"
       ],
-      "test_case_ids": ["TC-SEC-QR-006-001", "TC-API-003-229", "TC-SEC-QR-006-002"],
+      "test_case_ids": ["TC-SEC-QR-006-001", "TC-REL-TQR-007-001", "TC-SEC-QR-010-001"],
       "notes": "implementation mapping only: pure QR crypto in packages/security; no DB or API use until PR-L1-5c"
     },
     {
@@ -8558,8 +8564,6 @@
       ],
       "test_case_ids": [
         "TC-SEC-QR-009-001",
-        "TC-TQR-TOK-010-002",
-        "TC-REL-TQR-007-001",
         "TC-REL-TQR-007-002",
         "TC-API-003-227",
         "TC-SEC-QR-009-002"
@@ -12754,9 +12758,9 @@
         "TC-API-003-229",
         "TC-API-RLC-001-202",
         "TC-SEC-WEB-009-003",
-        "TC-SEC-QR-009-002",
         "TC-SEC-QR-010-001",
-        "TC-SEC-QR-012-001",
+        "TC-SEC-QR-009-002",
+        "TC-SEC-QR-001-002",
         "TC-OBS-TQR-001-001",
         "TC-OBS-SEC-010-012",
         "TC-OBS-REC-005-004",
@@ -12796,7 +12800,7 @@
         "TC-TQR-TOK-011-001",
         "TC-API-003-224",
         "TC-API-003-227",
-        "TC-SEC-QR-009-002"
+        "TC-SEC-QR-010-001"
       ],
       "notes": "implementation mapping only: PR-L1-5c, the Entry QR of the signed-in owner (API-TKT-003, UCR-110-035); G8 not executed"
     },
@@ -12838,11 +12842,14 @@
     },
     {
       "rule_id": "SEC-QR-010",
-      "code_paths": [
-        "apps/api/src/api/services/owner-ticket-qr.ts",
-        "apps/api/src/bootstrap/index.ts"
-      ],
+      "code_paths": ["apps/api/src/api/services/owner-ticket-qr.ts"],
       "test_case_ids": ["TC-REL-TQR-007-001", "TC-SEC-QR-010-001"],
+      "notes": "implementation mapping only: PR-L1-5c, the Entry QR of the signed-in owner (API-TKT-003, UCR-110-035); G8 not executed"
+    },
+    {
+      "rule_id": "INF-SEC-001",
+      "code_paths": ["apps/api/src/bootstrap/index.ts"],
+      "test_case_ids": ["TC-INF-SEC-001-001"],
       "notes": "implementation mapping only: PR-L1-5c, the Entry QR of the signed-in owner (API-TKT-003, UCR-110-035); G8 not executed"
     },
     {
@@ -12864,7 +12871,7 @@
         "TC-REL-TQR-007-002",
         "TC-TQR-TOK-013-002",
         "TC-API-003-227",
-        "TC-SEC-QR-010-001"
+        "TC-SEC-QR-009-002"
       ],
       "notes": "implementation mapping only: PR-L1-5c, the Entry QR of the signed-in owner (API-TKT-003, UCR-110-035); G8 not executed"
     },
@@ -12881,7 +12888,7 @@
         "TC-REL-REC-023-003",
         "TC-API-003-224",
         "TC-API-003-227",
-        "TC-SEC-QR-009-002",
+        "TC-SEC-QR-010-001",
         "TC-OBS-SEC-010-012"
       ],
       "notes": "implementation mapping only: PR-L1-5c, the Entry QR of the signed-in owner (API-TKT-003, UCR-110-035); G8 not executed"
@@ -12895,7 +12902,7 @@
       "test_case_ids": [
         "TC-REL-TQR-007-001",
         "TC-DB-TQR-002-002",
-        "TC-SEC-QR-012-001",
+        "TC-SEC-QR-001-002",
         "TC-REVIEW-PORT-007"
       ],
       "notes": "implementation mapping only: PR-L1-5c, the Entry QR of the signed-in owner (API-TKT-003, UCR-110-035); G8 not executed"

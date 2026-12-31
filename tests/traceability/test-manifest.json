@@ -59703,7 +59703,6 @@
       "upstream_rule_ids": [
         "TQR-TOK-010",
         "TQR-REC-006",
-        "SEC-QR-009",
         "SPEC-100-26",
         "TST-CON-001"
       ],
@@ -59784,11 +59783,11 @@
         "REL-TQR-007",
         "REL-REC-023",
         "REL-TQR-011",
-        "SEC-QR-009",
         "SEC-QR-010",
         "OBS-SEC-010",
         "OBS-REC-005",
-        "SPEC-110-33"
+        "SPEC-110-33",
+        "SEC-QR-006"
       ],
       "system_invariant_ids": [
         "INV-010-08"
@@ -60088,7 +60087,8 @@
         "TQR-TKT-002",
         "BR-TKT-007",
         "DB-SEC-001",
-        "TQR-DSP-002"
+        "TQR-DSP-002",
+        "SEC-QR-012"
       ],
       "system_invariant_ids": [
         "INV-010-08"
@@ -60121,7 +60121,8 @@
       "upstream_rule_ids": [
         "TQR-DSP-005",
         "TQR-REC-005",
-        "SPEC-110-33"
+        "SPEC-110-33",
+        "SEC-QR-012"
       ],
       "system_invariant_ids": [
         "INV-010-08"
@@ -60194,9 +60195,9 @@
       "suite": "db",
       "upstream_rule_ids": [
         "DB-TQR-002",
-        "SEC-QR-012",
         "REL-TQR-011",
-        "TST-TQR-001"
+        "TST-TQR-001",
+        "SEC-QR-001"
       ],
       "system_invariant_ids": [
         "INV-010-08"
@@ -60257,7 +60258,8 @@
       ],
       "expected_domain_postconditions": [],
       "expected_db_postconditions": [
-        "A temporary failure leaves no row; 40001, 40P01 and 55P03 are retried and end with one"
+        "A temporary failure leaves no row; 40001, 40P01 and 55P03 are retried and end with one",
+        "An exception of issue() writes nothing and is not recorded as a database failure; 57014 and a lost connection are attempted once"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
@@ -60544,8 +60546,8 @@
       "suite": "unit",
       "upstream_rule_ids": [
         "API-TKT-003",
-        "SEC-QR-006",
-        "INF-HLT-002"
+        "INF-HLT-002",
+        "SPEC-180-26"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [
@@ -60609,7 +60611,8 @@
       "upstream_rule_ids": [
         "SEC-WEB-009",
         "SEC-AUTH-013",
-        "API-TKT-003"
+        "API-TKT-003",
+        "SEC-QR-013"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [
@@ -60642,14 +60645,15 @@
       "critical": true
     },
     {
-      "test_case_id": "TC-SEC-QR-009-002",
+      "test_case_id": "TC-SEC-QR-010-001",
       "level": "Security",
       "suite": "security",
       "upstream_rule_ids": [
-        "SEC-QR-009",
         "REL-TQR-007",
         "TQR-TOK-011",
-        "API-TKT-003"
+        "API-TKT-003",
+        "SEC-QR-006",
+        "SEC-QR-010"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [
@@ -60674,14 +60678,14 @@
       "critical": true
     },
     {
-      "test_case_id": "TC-SEC-QR-010-001",
+      "test_case_id": "TC-SEC-QR-009-002",
       "level": "Security",
       "suite": "security",
       "upstream_rule_ids": [
-        "SEC-QR-010",
         "SEC-QR-008",
         "REL-TQR-005",
-        "API-TKT-003"
+        "API-TKT-003",
+        "SEC-QR-009"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [
@@ -60708,11 +60712,10 @@
       "critical": true
     },
     {
-      "test_case_id": "TC-SEC-QR-012-001",
+      "test_case_id": "TC-SEC-QR-001-002",
       "level": "Security",
       "suite": "security",
       "upstream_rule_ids": [
-        "SEC-QR-012",
         "SEC-QR-001",
         "REL-TQR-011",
         "DB-TQR-002",
@@ -60745,11 +60748,14 @@
       "critical": true
     },
     {
-      "test_case_id": "TC-SEC-QR-006-002",
+      "test_case_id": "TC-INF-SEC-001-001",
       "level": "Security",
       "suite": "security",
       "upstream_rule_ids": [
-        "SEC-QR-006"
+        "SEC-KEY-002",
+        "SEC-KEY-005",
+        "INF-SEC-001",
+        "SPEC-180-26"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [],
@@ -60837,7 +60843,8 @@
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "security.fail_closed.triggered"
+        "security.fail_closed.triggered",
+        "A Case that could not be written is 500 with one qr_key event (INTERNAL_ERROR) and no lifecycle line"
       ],
       "sensitivity_class": "synthetic",
       "critical": true
@@ -60873,7 +60880,8 @@
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "consistency_review.lifecycle.changed"
+        "consistency_review.lifecycle.changed",
+        "An owner with the ADMINISTRATOR or STAFF Role is that Actor Type in the lifecycle and fail_closed lines"
       ],
       "sensitivity_class": "synthetic",
       "critical": true

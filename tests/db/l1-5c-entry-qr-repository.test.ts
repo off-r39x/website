@@ -271,11 +271,13 @@ describe("TC-REL-DB-009-011 the repository turns a temporary failure into unavai
       });
   }
 
-  it("TC-REL-DB-009-011 an exception of issue() leaves the transaction rolled back and comes out as it is", async () => {
+  it("TC-REL-DB-009-011 an exception of issue() writes nothing, comes out as it is and is not recorded as a database failure", async () => {
     const ticket = await seedQrTicket(admin, eventId);
     const failure = new Error("synthetic issue failure");
+    const observed = failingPoolStatement(pool, /a^/, () => failure).pool;
+    const events = capture(observed);
     await expect(
-      createOwnerTicketQrRepository(pool).provisionEntryQrToken({
+      createOwnerTicketQrRepository(observed).provisionEntryQrToken({
         ...inputOf(ticket),
         issue: () => {
           throw failure;
@@ -283,6 +285,8 @@ describe("TC-REL-DB-009-011 the repository turns a temporary failure into unavai
       }),
     ).rejects.toBe(failure);
     expect(await tokenCounts(admin, ticket)).toEqual({ active: 0, revoked: 0 });
+    expect(events.length).toBeGreaterThan(0);
+    expect(events.filter((event) => event.level !== "INFO")).toEqual([]);
   });
 
   for (const [code, expected] of [

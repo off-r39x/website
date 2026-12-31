@@ -204,8 +204,16 @@ export function createOwnerTicketQrRepository(pool: Pool) {
     ): Promise<EntryQrProvision> {
       const issueOnce = async (
         client: PoolClient,
-      ): Promise<EntryQrProvision | { kind: "no_active_token" }> => {
-        const material = input.issue();
+      ): Promise<
+        EntryQrProvision | { kind: "no_active_token" } | { kind: "issue_failed"; error: unknown }
+      > => {
+        let material: EntryQrTokenRow;
+        try {
+          material = input.issue();
+        } catch (error) {
+          // Not a database failure, so the transaction ends without being recorded as one. Nothing was written.
+          return { kind: "issue_failed", error };
+        }
         // The savepoint undoes the INSERT without failing the transaction, which would be logged as a database failure.
         await client.query("SAVEPOINT entry_qr_issue");
         const inserted = await client.query(INSERT_STATEMENT, [
@@ -229,6 +237,7 @@ export function createOwnerTicketQrRepository(pool: Pool) {
       // No Token although the INSERT met one: it was revoked in between. One more transaction, then a retryable answer.
       for (let pass = 1; pass <= 2; pass++) {
         const result = await run(PROVISION_QUERY, issueOnce);
+        if (result.kind === "issue_failed") throw result.error;
         if (result.kind !== "no_active_token") return result;
       }
       return { kind: "unavailable" };

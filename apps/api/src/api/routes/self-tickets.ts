@@ -243,13 +243,19 @@ export function createSelfTicketsRoutes(dependencies: OwnerTicketRouteDependenci
             });
             throw new ApiFailure("CONSISTENCY_REVIEW_REQUIRED");
           case "review_required":
-            // The Case is committed (OBS-REC-007). The actor is the Business Profile (SPEC-160 §19.1).
-            emitReviewLifecycle(c, answer.review, { actorRef: profileRef });
+            // The Case is committed (OBS-REC-007). The actor is the resolved one (OBS-REC-008, SPEC-160 §19.1).
+            emitReviewLifecycle(c, answer.review, {
+              actorRef: profileRef,
+              actorType: actorContext(c).actor_type,
+            });
             qrKeyRefused("CONSISTENCY_REVIEW_REQUIRED", "CONSISTENCY_FAILURE");
             throw new ApiFailure("CONSISTENCY_REVIEW_REQUIRED");
           case "temporary":
             if (answer.qrKeyRefusal) qrKeyRefused(answer.code, answer.qrKeyRefusal);
             throw new ApiFailure(answer.code);
+          case "case_failed":
+            qrKeyRefused("INTERNAL_ERROR", "CONSISTENCY_FAILURE");
+            throw answer.error;
         }
       },
     },

@@ -424,6 +424,24 @@ describe("TC-API-003-227 a key version that is not allowed, and arguments the cr
     }
   });
 
+  it("TC-API-003-227 opening the Case throws: case_failed with that error, also after an issue, whose commit is still reported", async () => {
+    const error = new Error("synthetic Case failure");
+    const bad = { ...sealedToken(keyringV1()).row, lookupDigest: new Uint8Array(32) };
+    const stored = withToken(bad);
+    stored.throws("openCase", error);
+    expect(await read(stored)).toEqual({
+      answer: { kind: "case_failed", error },
+      provisioned: false,
+    });
+    const issued = createRecordingQrStore();
+    issued.queue("provision", { kind: "active", token: bad, created: true });
+    issued.throws("openCase", error);
+    expect(await read(issued)).toEqual({
+      answer: { kind: "case_failed", error },
+      provisioned: true,
+    });
+  });
+
   it("TC-API-003-227 the answers that carry no payload hold no secret value of the row", async () => {
     const keyring = keyringV1();
     const good = sealedToken(keyring);

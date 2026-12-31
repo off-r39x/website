@@ -93,7 +93,9 @@ export type OwnEntryQrAnswer =
       code: "DATABASE_TEMPORARY_FAILURE" | "TEMPORARY_UNAVAILABLE";
       /** Set when the QR key control stopped the display: the failure_class of its fail-closed event (SPEC-150 §30). */
       qrKeyRefusal?: "CONSISTENCY_FAILURE" | "SECURITY_FAILURE";
-    };
+    }
+  /** A Token could not be reopened and opening its Case threw: the route records the refusal, then throws `error`. */
+  | { kind: "case_failed"; error: unknown };
 
 export type OwnEntryQrResult = {
   answer: OwnEntryQrAnswer;
@@ -184,14 +186,19 @@ export async function readOwnEntryQr(
     const reopened = reopen(keyring, ticketInternalId, token);
     if (reopened.kind === "payload") return display(reopened.payload);
     if (reopened.kind === "key_not_allowed") return keyNotAllowed;
-    const review = await store.openQrTokenCorrelationCase({
-      profileRef,
-      ticketRef,
-      inspect: (current) => {
-        const again = reopen(keyring, ticketInternalId, current);
-        return again.kind === "unrecoverable" ? again.condition : undefined;
-      },
-    });
+    let review: Awaited<ReturnType<OwnerTicketQrStore["openQrTokenCorrelationCase"]>>;
+    try {
+      review = await store.openQrTokenCorrelationCase({
+        profileRef,
+        ticketRef,
+        inspect: (current) => {
+          const again = reopen(keyring, ticketInternalId, current);
+          return again.kind === "unrecoverable" ? again.condition : undefined;
+        },
+      });
+    } catch (error) {
+      return { kind: "case_failed", error };
+    }
     switch (review.kind) {
       case "review":
         return {

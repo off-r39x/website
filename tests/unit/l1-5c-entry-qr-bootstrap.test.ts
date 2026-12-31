@@ -8,7 +8,7 @@ import { expectSameBytes, qrKeyBytes, syntheticQrKeyringEnv } from "../harness/q
 import { createMemoryStore } from "../harness/rate-limit/memory-store.ts";
 
 // PR-L1-5c (TC-API-003-229, G1 unit): bootstrap() wires the Entry QR repository and the configured QR keyring into the
-// app (API-TKT-003, SPEC-110 §33, SEC-QR-006, INF-HLT-002). Without the wiring the route answers 503 in production only.
+// app (API-TKT-003, SPEC-110 §33, SPEC-180 §26, INF-HLT-002). Without the wiring the route answers 503 in production only.
 // The database package, the server and the rate limit store are doubles; createApp is the real one wrapped in a spy.
 // Synthetic env only; the keyring is not the harness default, so a key that does not come from the environment fails.
 const repository = vi.hoisted(() => ({
@@ -49,7 +49,7 @@ afterEach(() => {
   vi.mocked(createOwnerTicketQrRepository).mockClear();
 });
 
-describe("TC-API-003-229 bootstrap wires the Entry QR display (API-TKT-003, SPEC-110 §33, SEC-QR-006)", () => {
+describe("TC-API-003-229 bootstrap wires the Entry QR display (API-TKT-003, SPEC-110 §33, SPEC-180 §26)", () => {
   it("TC-API-003-229 createApp receives, as ownerTicketQr, the repository built on the database pool and the keyring of the environment, with no random override", async () => {
     const env = syntheticApiEnv(syntheticQrKeyringEnv({ current: 2, allowed: [1, 2] }));
     const runtime = bootstrap(env, { rateLimitStore: createMemoryStore() });

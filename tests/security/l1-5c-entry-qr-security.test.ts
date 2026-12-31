@@ -22,9 +22,9 @@ import {
 } from "../harness/api/owner-ticket-qr.ts";
 import { expectSameQr, syntheticQrKeyring } from "../harness/qr.ts";
 
-// PR-L1-5c (TC-SEC-QR-009-002, TC-SEC-QR-010-001, TC-SEC-QR-012-001, TC-SEC-QR-006-002, G5): fail closed without a
+// PR-L1-5c (TC-SEC-QR-010-001, TC-SEC-QR-009-002, TC-SEC-QR-001-002, TC-INF-SEC-001-001, G5): fail closed without a
 // plaintext or other-key fallback, and no payload, token, digest, material or key in a log, an error, a response header
-// or what the store is given (SEC-QR-001, SEC-QR-006, SEC-QR-009, SEC-QR-010, SEC-QR-012, REL-TQR-011, DB-TQR-002,
+// or what the store is given (SEC-QR-001, SEC-QR-006, SEC-QR-009, SEC-QR-010, INF-SEC-001, REL-TQR-011, DB-TQR-002,
 // SPEC-110 §33). Written before the route exists. Synthetic data only; failures never print a value.
 
 afterEach(() => {
@@ -59,9 +59,9 @@ const captureConsole = () => {
   return written;
 };
 
-describe("TC-SEC-QR-009-002 an unrestorable Token fails closed (SEC-QR-009, REL-TQR-007, TQR-TOK-011)", () => {
+describe("TC-SEC-QR-010-001 an unrestorable Token fails closed (SEC-QR-006, SEC-QR-010, REL-TQR-007, TQR-TOK-011)", () => {
   it.each(BROKEN_ROWS)(
-    "TC-SEC-QR-009-002 %s: no payload of any kind, no replacement Token, on every retry",
+    "TC-SEC-QR-010-001 %s: no payload of any kind, no replacement Token, on every retry",
     async (_label, _condition, breakRow) => {
       const keyring = keyringV1();
       const good = sealedToken(keyring);
@@ -80,8 +80,8 @@ describe("TC-SEC-QR-009-002 an unrestorable Token fails closed (SEC-QR-009, REL-
   );
 });
 
-describe("TC-SEC-QR-010-001 only an allowed key version is used, and only the row's (SEC-QR-010, SEC-QR-008, REL-TQR-005)", () => {
-  it("TC-SEC-QR-010-001 a row of a version that is not allowed is not opened with the current key: 503, nothing written", async () => {
+describe("TC-SEC-QR-009-002 only an allowed key version is used, and only the row's (SEC-QR-009, SEC-QR-008, REL-TQR-005)", () => {
+  it("TC-SEC-QR-009-002 a row of a version that is not allowed is not opened with the current key: 503, nothing written", async () => {
     const other = sealedToken(syntheticQrKeyring({ current: 2 }));
     const r = rigWith(other.row);
     const res = await r.qr();
@@ -95,7 +95,7 @@ describe("TC-SEC-QR-010-001 only an allowed key version is used, and only the ro
     expect(r.store.sequence).toEqual(["find", "read"]);
   });
 
-  it("TC-SEC-QR-010-001 a row that names another allowed version than it was sealed with is not tried with the other key", async () => {
+  it("TC-SEC-QR-009-002 a row that names another allowed version than it was sealed with is not tried with the other key", async () => {
     const keyring = syntheticQrKeyring({ current: 2, allowed: [1, 2] });
     const good = sealedToken(keyring);
     const r = rigWith({ ...good.row, protectionKeyVersion: 1 }, keyring);
@@ -106,7 +106,7 @@ describe("TC-SEC-QR-010-001 only an allowed key version is used, and only the ro
     expect(r.store.cases).toMatchObject([{ condition: "AEAD_AUTHENTICATION_FAILED" }]);
   });
 
-  it("TC-SEC-QR-010-001 an older allowed version is read and left as it is", async () => {
+  it("TC-SEC-QR-009-002 an older allowed version is read and left as it is", async () => {
     const old = sealedToken(syntheticQrKeyring({ current: 1, allowed: [1, 2] }));
     const r = rigWith(old.row, syntheticQrKeyring({ current: 2, allowed: [1, 2] }));
     expectSameQr(await payloadFrom(await r.qr()), old.payload);
@@ -115,8 +115,8 @@ describe("TC-SEC-QR-010-001 only an allowed key version is used, and only the ro
   });
 });
 
-describe("TC-SEC-QR-012-001 no payload, token, digest, material or key leaves the request (SEC-QR-012, REL-TQR-011, DB-TQR-002, SPEC-110 §33)", () => {
-  it("TC-SEC-QR-012-001 the issue and a repeat: the store gets no payload or raw token, and the logs and headers hold nothing", async () => {
+describe("TC-SEC-QR-001-002 no payload, token, digest, material or key leaves the request (SEC-QR-001, REL-TQR-011, DB-TQR-002, SPEC-110 §33)", () => {
+  it("TC-SEC-QR-001-002 the issue and a repeat: the store gets no payload or raw token, and the logs and headers hold nothing", async () => {
     const written = captureConsole();
     const r = rigWith(null);
     const first = await r.qr();
@@ -142,7 +142,7 @@ describe("TC-SEC-QR-012-001 no payload, token, digest, material or key leaves th
     }
   });
 
-  it("TC-SEC-QR-012-001 every refused path: body, lines, headers and the lifecycle and Case inputs hold nothing", async () => {
+  it("TC-SEC-QR-001-002 every refused path: body, lines, headers and the lifecycle and Case inputs hold nothing", async () => {
     const written = captureConsole();
     const keyring = keyringV1();
     const good = sealedToken(keyring);
@@ -188,7 +188,7 @@ describe("TC-SEC-QR-012-001 no payload, token, digest, material or key leaves th
     expectAbsent(written.join("\n"), secretsOf(keyring, good.payload, good.row), "console");
   });
 
-  it("TC-SEC-QR-012-001 a store error whose message holds a digest is answered 500 without it", async () => {
+  it("TC-SEC-QR-001-002 a store error whose message holds a digest is answered 500 without it", async () => {
     const written = captureConsole();
     const keyring = keyringV1();
     const good = sealedToken(keyring);
@@ -213,7 +213,7 @@ describe("TC-SEC-QR-012-001 no payload, token, digest, material or key leaves th
     expectAbsent(written.join("\n"), secrets, "console");
   });
 
-  it("TC-SEC-QR-012-001 another Profile's request and a request with a payload in the query do not echo or log it", async () => {
+  it("TC-SEC-QR-001-002 another Profile's request and a request with a payload in the query do not echo or log it", async () => {
     const keyring = keyringV1();
     const good = sealedToken(keyring);
     const r = rigWith(good.row, keyring);
@@ -227,7 +227,7 @@ describe("TC-SEC-QR-012-001 no payload, token, digest, material or key leaves th
   });
 });
 
-describe("TC-SEC-QR-006-002 QR keys come from the Secret configuration only (SEC-QR-006, SPEC-180 §26)", () => {
+describe("TC-INF-SEC-001-001 QR keys come from the Secret configuration only (SEC-KEY-002, SEC-KEY-005, INF-SEC-001, SPEC-180 §26)", () => {
   const root = fileURLToPath(new URL("../..", import.meta.url));
   const files = execFileSync(
     "git",
@@ -257,7 +257,7 @@ describe("TC-SEC-QR-006-002 QR keys come from the Secret configuration only (SEC
     }
   });
 
-  it("TC-SEC-QR-006-002 no source, fixture or configuration file holds a key value, a keyring literal or a QR payload", () => {
+  it("TC-INF-SEC-001-001 no source, fixture or configuration file holds a key value, a keyring literal or a QR payload", () => {
     expect(sources.length).toBeGreaterThan(100);
     const patterns: [string, RegExp][] = [
       ["a key literal", /(hmacKey|aeadKey)\\?["']?\s*[:=]\s*\\?["'`][A-Za-z0-9+/]{43}=/],
@@ -270,7 +270,7 @@ describe("TC-SEC-QR-006-002 QR keys come from the Secret configuration only (SEC
     expect(found).toEqual([]);
   });
 
-  it("TC-SEC-QR-006-002 the API reads no environment variable: the keyring arrives as a dependency", () => {
+  it("TC-INF-SEC-001-001 the API reads no environment variable: the keyring arrives as a dependency", () => {
     const offenders = sources
       .filter(([file]) => file.startsWith("apps/api/src/api/"))
       .filter(([, text]) => /process\.env/.test(text))

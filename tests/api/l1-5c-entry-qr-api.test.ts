@@ -566,6 +566,16 @@ describe("TC-OBS-SEC-010-012 security.fail_closed.triggered for qr_key (OBS-SEC-
     },
   );
 
+  it("TC-OBS-SEC-010-012 an unrestorable Token whose Case could not be written: 500, one event, no lifecycle line and no new Token", async () => {
+    const r = brokenRig();
+    r.store.throws("openCase", Object.assign(new Error("synthetic"), { code: "42501" }));
+    const res = await r.qr();
+    expect(failClosed(r)).toMatchObject([expected(res, "CONSISTENCY_FAILURE", "INTERNAL_ERROR")]);
+    expect(await refusal(res)).toMatchObject({ status: 500, code: "INTERNAL_ERROR" });
+    expect(r.attempted).not.toContain("consistency_review.lifecycle.changed");
+    expect(r.store.issued).toEqual([]);
+  });
+
   it("TC-OBS-SEC-010-012 success, a terminal State, a random source failure, a lost Token and a database failure write none", async () => {
     const lost = brokenRig();
     lost.store.queue("openCase", { kind: "no_active_token" });
@@ -649,6 +659,17 @@ describe("TC-OBS-REC-005-004 the lifecycle event of a committed Case (OBS-REC-00
     expect(r.attempted).not.toContain("consistency_review.lifecycle.changed");
     expect(r.attempted).not.toContain("security.fail_closed.triggered");
   });
+
+  it.each(["ADMINISTRATOR", "STAFF"] as const)(
+    "TC-OBS-REC-005-004 an owner who is also %s is that actor in the lifecycle and the fail_closed line (OBS-REC-008, SPEC-160 §19.1)",
+    async (role) => {
+      const r = brokenRig({ principal: () => ({ ...principalRow("verified"), roles: [role] }) });
+      expect((await r.qr()).status).toBe(409);
+      const actor = { actor_type: role, actor_ref: PROFILE_REF };
+      expect(lifecycle(r)).toMatchObject([actor]);
+      expect(r.events("security.fail_closed.triggered")).toMatchObject([actor]);
+    },
+  );
 
   it("TC-OBS-REC-005-004 a logger that throws on the lifecycle event: the same 409, and fail_closed is still written", async () => {
     const r = brokenRig({ logThrowsFor: "consistency_review.lifecycle.changed" });
