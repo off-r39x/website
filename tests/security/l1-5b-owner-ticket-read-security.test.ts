@@ -5,7 +5,6 @@ import { defineListCursor } from "../../apps/api/src/api/pagination.ts";
 import { classifyRequest, LOGGED_ROUTE_TEMPLATES, ROUTES } from "../../apps/api/src/api/routes.ts";
 import type { PrincipalRecord } from "../../packages/auth/src/index.ts";
 import {
-  bearer,
   CHECKED_IN_AT,
   createRecordingOwnerTicketStore,
   issueTicketCursor,
@@ -314,7 +313,7 @@ describe("TC-API-RLC-001-201 the route registry of API-TKT-001 / 002 (API-RLC-00
     expect(() => assertRouteRegistry(ROUTES)).not.toThrow();
   });
 
-  it("TC-API-RLC-001-201 classifyRequest gives each path self_read and its Operation for GET only; the QR path of API-TKT-003 is not registered", () => {
+  it("TC-API-RLC-001-201 classifyRequest gives each path self_read and its Operation for GET only", () => {
     expect(classifyRequest("GET", LIST_PATH)).toEqual({
       classId: "self_read",
       operationId: "API-TKT-001",
@@ -327,13 +326,5 @@ describe("TC-API-RLC-001-201 the route registry of API-TKT-001 / 002 (API-RLC-00
       expect(classifyRequest(method, LIST_PATH), method).toBeUndefined();
       expect(classifyRequest(method, ticketPath(ref(0x701))), method).toBeUndefined();
     }
-    expect(classifyRequest("GET", `${ticketPath(ref(0x701))}/qr`)).toBeUndefined();
-  });
-
-  it("TC-API-RLC-001-201 the unregistered QR path answers 404 while the detail path is served", async () => {
-    const r = ownerTicketRig();
-    expect((await r.get(ref(0x7ab))).status).toBe(200);
-    const qr = await r.send(`${ticketPath(ref(0x7ab))}/qr`, { headers: bearer });
-    expect(qr.status).toBe(404);
   });
 });

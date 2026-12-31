@@ -160,10 +160,10 @@ describe("TC-OBS-REC-005-001 the actor of emitReviewLifecycle (OBS-REC-008, OBS-
   type Emit = (
     c: unknown,
     review: { action: "OPEN" | "RECURRENCE" | "DEDUPE"; caseRef: string; reasonCode: string },
-    options?: { actorRef?: string | null },
+    options?: { actorRef?: string | null; actorType?: string },
   ) => void;
   const emit = emitReviewLifecycle as unknown as Emit;
-  const run = (options?: { actorRef?: string | null }) => {
+  const run = (options?: { actorRef?: string | null; actorType?: string }) => {
     const lines: string[] = [];
     const logger = createLogger(
       { service: "API", environment: "test", actor_type: "GUEST" },
@@ -208,5 +208,11 @@ describe("TC-OBS-REC-005-001 the actor of emitReviewLifecycle (OBS-REC-008, OBS-
       consistency_review_ref: CASE_REF,
     });
     expect(JSON.stringify(line)).not.toContain(FINGERPRINT);
+  });
+
+  it("TC-OBS-REC-005-001 with { actorType } the line carries the resolved Actor Type (SPEC-160 §19.1, API-TKT-003)", () => {
+    expect(run({ actorRef: PROFILE_REF, actorType: "ADMINISTRATOR" })).toMatchObject([
+      { actor_type: "ADMINISTRATOR", actor_ref: PROFILE_REF },
+    ]);
   });
 });

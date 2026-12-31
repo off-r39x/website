@@ -75,6 +75,43 @@ export function failingPoolStatement(
   return { pool: proxy, fired: () => fired, checkouts: () => checkouts.map((list) => [...list]) };
 }
 
+/**
+ * A Pool whose `connect()` clients run `change` to its end before they send a statement matching `match`: what another
+ * connection commits at exactly that point of a transaction. `calls()` counts the runs; `change` gets the number, from 1.
+ */
+export function changingPoolStatement(
+  pool: Pool,
+  match: RegExp,
+  change: (call: number) => Promise<unknown>,
+): { readonly pool: Pool; calls(): number } {
+  let calls = 0;
+  const bound = (target: object, property: string | symbol): unknown => {
+    const value = Reflect.get(target, property, target) as unknown;
+    return typeof value === "function"
+      ? (value as (...a: unknown[]) => unknown).bind(target)
+      : value;
+  };
+  const proxy = new Proxy(pool, {
+    get(target, property) {
+      if (property !== "connect") return bound(target, property);
+      return async () =>
+        new Proxy(await pool.connect(), {
+          get(client, key) {
+            if (key !== "query") return bound(client, key);
+            return async (...args: unknown[]) => {
+              if (match.test(textOf(args[0]))) {
+                calls += 1;
+                await change(calls);
+              }
+              return (client as unknown as { query: (...a: unknown[]) => unknown }).query(...args);
+            };
+          },
+        });
+    },
+  });
+  return { pool: proxy, calls: () => calls };
+}
+
 const BARRIER_MS = 15000;
 
 /**

@@ -27,9 +27,11 @@ export { successSchema } from "./schemas/common.ts";
 export {
   type EntryTicketDetail,
   type EntryTicketList,
+  type EntryTicketQr,
   entryTicketDetailResponseSchema,
   entryTicketListQuerySchema,
   entryTicketListResponseSchema,
+  entryTicketQrResponseSchema,
   ticketRefParamSchema,
 } from "./schemas/entry-tickets.ts";
 export {

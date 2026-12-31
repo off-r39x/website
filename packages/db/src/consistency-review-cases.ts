@@ -3,6 +3,8 @@ import {
   orderReleaseCounterCaseInputSchema,
   type PaymentConfirmationCaseInput,
   paymentConfirmationCaseInputSchema,
+  type QrTokenCorrelationCaseInput,
+  qrTokenCorrelationCaseInputSchema,
   type ReviewCaseOpenInput,
   reviewCaseOpenInputSchema,
 } from "@off-r39x/application/review-case";
@@ -86,6 +88,11 @@ type CaseTarget =
       readonly orderId: bigint;
       readonly checkoutAttemptId: bigint;
       readonly details: string;
+    }
+  | {
+      readonly column: "entryTicketDetails";
+      readonly entryTicketId: bigint;
+      readonly details: string;
     };
 
 // The INSERT and the reselect the two openers share. The INSERT is an `sql` template over the table declaration's
@@ -125,6 +132,11 @@ async function insertOrReselect(
         // REL-REC-021: the Order and Payment Binding targets of a Business Confirmation Case, and the details snapshot.
         columns = sql`${sql.identifier(t.orderId.name)}, ${sql.identifier(t.paymentBindingId.name)}, ${sql.identifier(t.details.name)}`;
         values = sql`${target.orderId.toString()}::bigint, ${target.paymentBindingId.toString()}::bigint, ${target.details}::jsonb`;
+        break;
+      case "entryTicketDetails":
+        // REL-REC-023: the Entry Ticket is the only target of a QR Token Case, and the details snapshot.
+        columns = sql`${sql.identifier(t.entryTicketId.name)}, ${sql.identifier(t.details.name)}`;
+        values = sql`${target.entryTicketId.toString()}::bigint, ${target.details}::jsonb`;
         break;
     }
     const insert = new PgDialect().sqlToQuery(
@@ -196,6 +208,30 @@ export async function openPaymentConfirmationCase(
     column: "orderBindingDetails",
     orderId: checked.orderId,
     paymentBindingId: checked.paymentBindingId,
+    details: JSON.stringify({ condition: checked.condition }),
+  });
+}
+
+/**
+ * REL-TQR-007 / REL-REC-023 (UCR-110-035): opens the Case of an ACTIVE QR Token that cannot be reopened, or converges on
+ * the Case of the same dedupe key, resolved or not. The key is
+ * `r150:TQR_TOKEN_CORRELATION_INCONSISTENT:entry_ticket:<ticket_ref>:epoch-<n>`; the caller counts `<n>` in the statement
+ * that reads the Token again. The only target is entry_ticket_id and details are `{"condition": ...}`: details of an
+ * existing Case are never updated. Like the other openers it works on the caller's transaction and never retries or logs;
+ * the generic function keeps refusing this reason.
+ */
+export async function openQrTokenCorrelationCase(
+  tx: PoolClient,
+  input: QrTokenCorrelationCaseInput,
+): Promise<ConsistencyReviewCaseOpenResult> {
+  const parsed = qrTokenCorrelationCaseInputSchema.safeParse(input);
+  if (!parsed.success) throw new Error("Invalid consistency review case input");
+  const checked = parsed.data;
+  const reasonCode = "TQR_TOKEN_CORRELATION_INCONSISTENT";
+  const dedupeKey = `r150:${reasonCode}:entry_ticket:${checked.ticketRef}:epoch-${checked.epoch}`;
+  return insertOrReselect(tx, dedupeKey, reasonCode, {
+    column: "entryTicketDetails",
+    entryTicketId: checked.entryTicketId,
     details: JSON.stringify({ condition: checked.condition }),
   });
 }
