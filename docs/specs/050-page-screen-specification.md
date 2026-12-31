@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-050
 title: Page and Screen Specification
-version: 2.7.0
+version: 2.8.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -1240,10 +1240,12 @@ Desktopでは常設Navigation、Mobileでは折りたたみ可能なNavigation�
 
 **State**
 
-- `VALID`: QRを受付提示用として表示。
+- `VALID`（`SPEC-110` `API-TKT-002` の `check_in` が `null`）: QRを受付提示用として表示。
+- `VALID` で `check_in` がある（`SPEC-080` §43 の不整合）: QRを表示せず、受付に使用できる表示もしない（`API-TKT-003` は `409 CONSISTENCY_REVIEW_REQUIRED` を返す。§18.6 と同じ）。
 - `USED`: QRを通常受付可能として強調表示せず、「使用済み」を主表示。
 - `CANCELED`: QRを受付可能な表示として出さず、「取消済み」。
 - `EXPIRED`: QRを受付可能な表示として出さず、「失効済み」。
+- `VALID` でもQRを取得できない場合（`API-TKT-003` の `503`、またはQRを復元できない `409 CONSISTENCY_REVIEW_REQUIRED`）: QRを表示できないことを示し、Ticketを使用済み・取消済み・失効済みとは表示しない。以前に表示したQRを残さない。
 
 QR Token形式、生成方式、hash、Scan APIは `SPEC-080` へ委譲する。
 
@@ -1864,6 +1866,12 @@ SPEC-050では以下だけをCanonicalに定義する。
 - **Status:** `INCORPORATED`（`SPEC-110 v2.44.0`、本書 v2.7.0）。現在の契約は本文を正とし、本記録は経緯である。
 - **内容:** `SPEC-110` §33 の `API-TKT-002` は、Ticket StateとCheck-inが食い違っていても（`SPEC-080` §43）保存値をそのまま返す。§18.6 の「受付に使用できるかどうか」を `state` だけから表示すると、`VALID` でCheck-inがある不整合のTicketを「入場受付に利用可能」と表示し、QR Actionを有効にしてしまう（実際のCheck-inは `SPEC-080` `TQR-REC-006` により成立しない。Pull Request #219 のレビューで検出）。§18.6 のState / Actionの表を `state` と `check_in` で判定する形にし、`VALID` で `check_in` がある行を加えた。`USED` でCheck-inがない不整合は、既存の `USED` の行（QRを通常受付用として開かない）のままでよい。版はMINORとした（表示の条件の追加）。要求・理由・検討した別案は `SPEC-110` §66 `UCR-110-034` に記録した。
 - **本書側反映:** §18.6。Page ID、Route、§18.5、§18.7 は変更しない。
+
+### UCR-110-035 — INCORPORATED（SPEC-110起票）
+
+- **Status:** `INCORPORATED`（`SPEC-110 v2.46.0`、本書 v2.8.0。プロジェクト所有者の決定、2026-12-31）。現在の契約は本文を正とし、本記録は経緯である。
+- **内容:** `SPEC-110` §33 `API-TKT-003` は、`VALID` でCheck-inがあるTicketと、保存したQR Tokenを復元できないTicketにQRを返さない。§18.7 のStateにこの2つの場合の表示を加えた。要求・理由・検討した別案は `SPEC-110` §66 `UCR-110-035` に記録した。
+- **本書側反映:** §18.7。Page ID、Route、§18.6 は変更しない。
 
 ### UCR-050-001 — INCORPORATED
 

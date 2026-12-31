@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-140
 title: Security Specification
-version: 2.11.0
+version: 2.12.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -662,7 +662,12 @@ Public APIをBrowser direct readへ開放する必要がある場合も、Origin
 
 ## 35. HTTP method / request semantics
 
-**SEC-API-021:** `GET` / `HEAD`でDomain mutationを実行しない。
+**SEC-API-021:** `GET` / `HEAD`でDomain mutationを実行しない。例外は、`SPEC-110` §33 `API-TKT-003`（同じ処理をする `HEAD` を含む）が行う次の2つの書込みだけとする（`UCR-110-035`）。
+
+- Active QR TokenがないEntry Ticketへの初回のQR Token発行（`SPEC-080` `TQR-TOK-010`）
+- 復元できないQR TokenのConsistency Review Caseの記録（`SPEC-150` `REL-REC-023`）
+
+どちらも、owner-safe lookupとRate Limitの後に行い、再読込と並行要求では同じBusiness Causeの1件に収束し、Order・Ticket・Check-inのStateを変えない。他のOperationは、この例外を根拠に `GET` / `HEAD` で書き込まない。Karaoke QR（`SPEC-110` `API-KRK-SELF-003`）の初回発行の扱いは、そのOperationを実装する前に定める。
 
 **SEC-API-022:** unsupported methodは`405 METHOD_NOT_ALLOWED`（`Allow` header付き）、unsupported content typeは`415 UNSUPPORTED_MEDIA_TYPE`、invalid JSON / syntaxは`400 MALFORMED_REQUEST`とし（`SPEC-110` §21）、これらをDomain state conflictへ誤分類しない。405 / 415 のHTTP statusだけを上書きして別の公開エラーコードを返さない。
 
@@ -1980,6 +1985,14 @@ Stripe Webhookの受信の実装計画（PR-L1-4a）で、署名検証の成功�
 - **Status:** `INCORPORATED`（`SPEC-150 v3.3.0` `REL-WHK-010`、`SPEC-140 v2.11.0`）
 - **本書側反映:** `SEC-PAY-011`（Payment Bindingへ解決できない `checkout.session.expired` をReview boundaryへ送らず、Receiptを `IGNORED` とする例外。Pull Request #221 のレビューを受けてプロジェクト所有者が決定した）。
 - **残作業:** 実装は PR-L1-4c（`SPEC-110` `API-WHK-001`）で行う。
+
+### 101.16 UCR-110-035 — INCORPORATED
+
+`SPEC-110` が起票したEntry QRの表示と初回発行（`UCR-110-035`、`SPEC-110` §66）のうち、本書が所有する部分を本改訂（v2.12.0）で反映した。現在の契約は本文を正とする。
+
+- **Status:** `INCORPORATED`（`SPEC-110 v2.46.0` §33、`SPEC-140 v2.12.0`。プロジェクト所有者の決定、2026-12-31）
+- **本書側反映:** §35 `SEC-API-021`（`GET` / `HEAD` でDomain mutationを実行しない規則に、`API-TKT-003` の初回発行と、復元できないTokenのCaseの記録だけを例外として加えた）。`API-KRK-SELF-003` の初回発行は本UCRの範囲外で、未定として残した。QRの暗号・鍵・cache headerの規則（§53〜§57、`SEC-WEB-009`）は変えない。
+- **残作業:** 実装は PR-L1-5c（`SPEC-110` `API-TKT-003`）で行う。
 
 ---
 
