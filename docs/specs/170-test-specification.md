@@ -1012,6 +1012,8 @@ Entry / Karaoke / Goodsそれぞれで次をTestする。
 - `VALID` でEntry Check-inがあるTicketへQRを返さず、発行せず、Caseを作らない（`SPEC-110` `API-TKT-003`）
 - 発行のtransactionの間にTicketが終端になる、またはCheck-inがcommitされた場合に、発行をrollbackしてそのStateの応答を返す（`SPEC-110` `API-TKT-003`）
 - Entry Ticketの復元できないTokenを読んだ後、復元できるTokenへのrotationが次の各時点でcommitされた場合に、Caseが残らず（lifecycle eventも出ず）、Ticketが `VALID` でCheck-inがないままならそのTokenのQRを、そうでなければそのStateの応答を返す（`SPEC-110` `API-TKT-003`、`SPEC-150` `REL-REC-023`）: (a) Caseのtransactionの最初の読み直しより前、(b) 最初の読み直しの後でCaseのINSERTより前、(c) rotationがTicket rowをlockしている間にCaseのINSERTが始まり、FKの検査がその `COMMIT` を待った場合。同じkeyのCaseが既にある状態で (b) が起きた場合も同じ応答とし、既存Caseを変えず、`DEDUPE` のeventを出さない
+- Entry QRの初回発行の `COMMIT` の結果が不明な場合に、新しい接続で読み直した現在の値で判定する（`SPEC-110` `API-TKT-003`、`SPEC-150` `REL-DB-006`〜`008`）: `VALID` でCheck-inがなく復元できるTokenならそのQR、読み直しまでにTicketが `USED` 等の終端になった場合（Active Tokenが残る場合を含む）は `409 STATE_CONFLICT`、`VALID` のままCheck-inがある場合は `409 CONSISTENCY_REVIEW_REQUIRED`、対象でなくなった場合は `404`、復元できないTokenや許可していないkey versionのTokenへ替わった場合はそれぞれの応答、Tokenがない・読めない場合は `503`。どの場合も発行を同じ要求の中でやり直さない
+- 初回発行の競合に負けた要求が、INSERTの待ちの後に読み直した現在の値で判定する（`SPEC-110` `API-TKT-003`、`SPEC-150` `REL-TQR-001`）: 勝者のTokenがcommitされ、Ticketが `USED` になっていれば `409 STATE_CONFLICT`、`VALID` のままCheck-inがあれば `409 CONSISTENCY_REVIEW_REQUIRED`、Tokenを復元できない場合と許可していないkey versionの場合はそれぞれの応答とし、どの場合もQRを返さない
 - CaseのINSERTの後に始まったrotationは、Caseの `COMMIT` まで待つ（`SPEC-150` `REL-TQR-003`、`REL-REC-023`）
 - Entry Ticketの、許可したkey versionのActive Tokenを復元できない -> 新しいTokenを発行せず、Caseが `SPEC-150` `REL-REC-023` のkeyで1件に収束。許可していないkey versionではCaseを作らずFail Closed
 - rotationでold active revoke + new active 1件
