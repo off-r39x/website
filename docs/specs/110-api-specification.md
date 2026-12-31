@@ -1312,7 +1312,7 @@ Capability `tickets.self.read`。owner-safe Ticket lookup。
 4. Active QR Tokenがあり、それを復元できない: 新しいTokenを発行せず（`REL-TQR-007`）、次のとおりとする。どちらも `SPEC-160` §22.2 の `security.fail_closed.triggered`（`control_category=qr_key`。`failure_class` は `SPEC-150` §30）を出す。
    - 読取りを許可したkey version（`SPEC-150` `REL-TQR-005`）の行で、AEADの認証に失敗した、保護された材料の形が正しくない、または復元したpayloadのlookup digestが行の値と一致しない: `SPEC-150` `REL-REC-023` のCaseをcommitしてから `409 CONSISTENCY_REVIEW_REQUIRED`。
    - 行のkey versionが、読取りを許可したversionにない: 鍵の設定またはkey migrationの未完了であり、Ticketの不整合と断定しない。`503 TEMPORARY_UNAVAILABLE` とし、Caseを作らない。追跡は `SPEC-150` §42 の「QR key-version migration incomplete」の照合が行う。
-   - Caseを記録するtransactionで読み直した結果、起票しなかった場合（`REL-REC-023`）は、読み直した値で1回だけ答える。復元できればそのpayloadを返し、key versionが許可したversionになければ上と同じ `503 TEMPORARY_UNAVAILABLE`、Ticketが2・3の状態になっていれば2・3の応答、対象でなくなっていれば `404`、Active QR Tokenがなくなっていれば `503 DATABASE_TEMPORARY_FAILURE` とする（再要求が1からやり直す）。
+   - Caseを記録するtransactionで読み直した結果、起票しなかった場合（`REL-REC-023`）は、読み直した値で1回だけ、次の順に答える。対象でなくなっていれば `404`、Ticketが2・3の状態になっていれば2・3の応答、Active QR Tokenがなくなっていれば `503 DATABASE_TEMPORARY_FAILURE`（再要求が1からやり直す）、key versionが許可したversionになければ上と同じ `503 TEMPORARY_UNAVAILABLE`、復元できればそのpayloadを返す。
 5. Active QR Tokenがなければ発行する。同時に発行した要求はすべて同じTokenを返す。発行のtransactionの中でTicketが2・3の状態に変わったと分かれば、発行をrollbackして2・3の応答を返す。競合に負けたのに既存のActive QR Tokenを読めない場合（その間に失効した場合）は、新しいtransactionで1回だけやり直し、それでもなければ `503 DATABASE_TEMPORARY_FAILURE` とする。
 6. 乱数源の失敗で発行できない場合は、何も書かず `503 TEMPORARY_UNAVAILABLE` とする（`TQR-TOK-011`。OrderとTicketを変えない）。DBの一時失敗は §50・§51 に従い `503 DATABASE_TEMPORARY_FAILURE` とする。発行の `COMMIT` の結果が不明な場合は、新しい接続でActive QR Tokenを読み直し、あればそれを返し、なければ、または読めなければ `503 DATABASE_TEMPORARY_FAILURE` とする（再要求は同じBusiness Causeで収束する。`SPEC-150` `REL-DB-006`〜`008`）。
 
