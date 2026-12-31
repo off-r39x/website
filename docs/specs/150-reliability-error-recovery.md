@@ -341,6 +341,8 @@ delay = random_uniform(0, cap_n)   # full jitter
 
 **REL-DB-008:** current stateが既に期待結果ならexisting resultを返す。current stateが未変更と安全に確認できる場合だけ同じCauseでretryする。判定不能ならConsistency Reviewへ送る。
 
+Entry Check-in（`SPEC-110` `API-STF-CHK-001`）で判定不能の場合は、本規則の例外として、Caseを作らず一時障害を返す（§31。`UCR-080-001`）。
+
 ## 16. Pool / Query / Lock Failure
 
 **REL-DB-009:** pool acquisition 2秒超過はDB unavailable扱いとし、empty list、not found、sold outへ変換しない。
@@ -688,7 +690,7 @@ Entry Ticketの `REL-TQR-010` のCaseは、§42 の「Ticket / Check-in consiste
 
 このCaseの `dedupe_key`・対象FK・`details` は `REL-REC-024` とする。Karaoke TicketのCaseは未定であり、`SPEC-110` `API-STF-CHK-002` または §42 の照合のKaraoke Ticketの部分を実装する前に定める。
 
-Entry Check-inの `COMMIT` の結果が不明な場合の照合（`REL-DB-006`、`REL-DB-008`）は、`SPEC-080` `TQR-OUT-008` のとおり同じ要求の中で新しい接続により1回だけ行う。判定できない場合は一時障害として返し、この時点でCaseを作らない。次のscanがTicketとCheck-inの現在の値で `REL-TQR-009` または `REL-TQR-010` に従うためである。
+Entry Check-inの `COMMIT` の結果が不明な場合の照合（`REL-DB-006`、`REL-DB-008`）は、`SPEC-080` `TQR-OUT-008` のとおり同じ要求の中で新しい接続により1回だけ行う。判定できない場合は、`REL-DB-008` の例外として、一時障害を返しCaseを作らない。次のscanがTicketとCheck-inの現在の値で `REL-TQR-009` または `REL-TQR-010` に従うためである。
 
 **REL-TQR-011:** raw QR token、decrypted token material、HMAC inputをrecovery log、Consistency Review details、Admin UIへ出さない。
 
@@ -1651,7 +1653,7 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 ### UCR-080-001（SPEC-080起票）
 
 - **Status:** `INCORPORATED`（本改訂 v3.7.0。プロジェクト所有者の決定、2027-01-01）。
-- 対象: §30（`REL-TQR-007` の注記）、§31（`REL-TQR-010` の注記）、§42、§43、§44（`REL-REC-023` の他の経路の例、`REL-REC-024`）、§66。
+- 対象: §15（`REL-DB-008` の例外）、§30（`REL-TQR-007` の注記）、§31（`REL-TQR-010` の注記）、§42、§43、§44（`REL-REC-023` の他の経路の例、`REL-REC-024`）、§66。
 - 内容: Entry Check-inが保存されたQR Tokenを復元しないこと、Entry TicketのStateとCheck-inの不整合のCaseの `dedupe_key`・対象FK・`details`・post-verification、`COMMIT` の結果が不明な場合の照合を定めた。新しいreason codeは追加していない。要求・理由・検討した別案は `SPEC-080` §69 `UCR-080-001` に記録した。
 - 残作業: Karaoke TicketのCase。不整合を直すOperation（どの仕様にもない。直すまでCaseはunresolvedで残る）。
 

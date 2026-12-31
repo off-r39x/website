@@ -1043,7 +1043,8 @@ Entryでは、さらに次を確かめる（`UCR-080-001`）。
 - 材料を復元できないTokenでも、lookup digestが一致すれば受付が成立する（`SPEC-080` §42）
 - `COMMIT` の応答だけが失われた場合の照合: 自分のCheck-inなら `CHECKED_IN`、別のCheck-inなら `ALREADY_USED`、確認できなければ一時障害（`SPEC-080` `TQR-OUT-008`）
 - Ticket StateとCheck-inの不整合の各 `condition` で、並行するscanでもCaseが1件に収束し、TicketとCheck-inが変わらない（`SPEC-150` `REL-REC-024`）
-- Staff Roleの失効が先にcommitされた場合は `AUTHORIZATION_DENIED` となり、Ticketが変わらない
+- Staff Roleの失効が先にcommitされた場合は `AUTHORIZATION_DENIED` となり、Ticketが変わらず、Capabilityの拒否として記録される（`SPEC-160` §36.3）
+- 判定の優先順位（`SPEC-080` §21）: 複数の条件が成り立つTicketで、先の結果が返る
 
 ---
 

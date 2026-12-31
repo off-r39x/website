@@ -552,14 +552,15 @@ Authoritative Check-in operationは論理的に次の順序で実行する。
 
 1. `AUTHENTICATION_FAILED`、`AUTHORIZATION_DENIED`
 2. `MALFORMED_QR`
-3. `UNKNOWN_TOKEN`
-4. `CONSISTENCY_REVIEW_REQUIRED`（同じlookup digestのTokenが2件以上。§42）
-5. `WRONG_PURPOSE`
-6. `TOKEN_REVOKED`
-7. `CONSISTENCY_REVIEW_REQUIRED`（Ticket StateとCheck-inの不整合。§43）
-8. `ALREADY_USED`
-9. `TICKET_CANCELED`、`TICKET_EXPIRED`
-10. `OUTSIDE_CHECKIN_WINDOW`
+3. `WRONG_PURPOSE`（payloadのpurposeが `ent` でない。§20 の手順7）
+4. `UNKNOWN_TOKEN`
+5. `CONSISTENCY_REVIEW_REQUIRED`（同じlookup digestのTokenが2件以上。§42）
+6. `WRONG_PURPOSE`（Token relationのpurposeが `ENTRY` でない。§20 の手順9）
+7. `TOKEN_REVOKED`
+8. `CONSISTENCY_REVIEW_REQUIRED`（Ticket StateとCheck-inの不整合。§43）
+9. `ALREADY_USED`
+10. `TICKET_CANCELED`、`TICKET_EXPIRED`
+11. `OUTSIDE_CHECKIN_WINDOW`
 
 **TQR-CHK-005:** QRが「validである」と非更新検証した後、別Requestが割り込める状態のままClientへ一旦valid resultを返し、そのClient resultを根拠に後続consumeする設計をauthoritative Check-in pathとして使用してはならない。
 
@@ -819,7 +820,7 @@ Entry Ticketには、イベント運用上の入場権有効期間が設定さ�
 
 **TQR-CAN-002:** Ticket State反映Jobが遅れてDB上 `VALID` に見えていても、Check-in時にauthoritative expiry predicateが成立していれば受付成功にしてはならない。
 
-入場権有効期間とEntry受付期間は別の条件である。入場権有効期間はTicketの `valid_from`・`valid_until` であり、終了に達したTicketのCheck-inは `TICKET_EXPIRED`、開始の前は `OUTSIDE_CHECKIN_WINDOW` とする。Entry受付期間はOfferingの設定（`TQR-CHK-017`）であり、その終了だけを理由にTicketを `EXPIRED` と扱わない。受付の終了後にAdministratorが終了時刻を延長した場合、`VALID` のTicketは再び受付できる。`valid_from`・`valid_until` に値を設定する規則は、まだない（`UCR-080-001`）。
+入場権有効期間とEntry受付期間は別の条件である。入場権有効期間はTicketの `valid_from`・`valid_until` であり、終了に達したTicketのCheck-inは `TICKET_EXPIRED`、開始の前は `OUTSIDE_CHECKIN_WINDOW` とする。Entry受付期間はOfferingの設定（`TQR-CHK-017`）であり、その終了だけを理由にTicketを `EXPIRED` と扱わない。受付の終了後にAdministratorが終了時刻を延長した場合、`VALID` のTicketは再び受付できる。CustomerのTicketとQRの表示（`SPEC-050` §18.6・§18.7、`SPEC-110` `API-TKT-001`〜`003`）は、受付期間を評価しない。表示の「利用可能」は受付期間の内であることを意味せず、受付の可否はCheck-inが判定する。`valid_from`・`valid_until` に値を設定する規則は、まだない（`UCR-080-001`）。
 
 Entry受付期間の運用設定管理画面は `SPEC-130`、保存形式は `SPEC-100`、API contractは `SPEC-110` が定義する。
 
@@ -976,7 +977,7 @@ Entry Check-inで同じlookup digestのTokenが2件以上見つかった場合�
 - Ticket `USED` だがCheck-in 0件
 - Ticket `USED` だがCheck-in 2件以上
 - Ticket `VALID` だがCheck-in 1件以上
-- Ticket `CANCELED` / `EXPIRED` だが、そのterminal transition後に成立したと見えるCheck-inがある
+- Ticket `CANCELED` / `EXPIRED` だが、そのterminal transition後に成立したと見えるCheck-inがある（Entry Ticketでは、時刻によらずCheck-inがある）
 - Karaoke Reservation `CANCELED` だがTicket `VALID`
 - Karaoke TicketとReservation Customer / relationが一致しない
 
@@ -1182,7 +1183,7 @@ UIがServer-side purpose / permission / Ticket state checkを代替してはな�
 
 ## 56. `SPEC-160 Observability / Audit`
 
-`SPEC-160` は以下のAudit Event schemaを定義する。
+`SPEC-160` は以下の記録（Audit Eventまたは観測event）のschemaを定義する。どれをAudit Eventとするかも `SPEC-160` が定める。Entry Check-inでAudit Eventとするのは、成立したCheck-inとauthorization failureだけである（`SPEC-160` §37、`UCR-080-001`）。
 
 - successful Check-in
 - already-used rescan
@@ -1460,7 +1461,7 @@ UIがServer-side purpose / permission / Ticket state checkを代替してはな�
 ### UCR-080-001 — INCORPORATED
 
 - **Status:** `INCORPORATED`（本改訂 v2.2.0。プロジェクト所有者の決定、2027-01-01。`SPEC-000` §8）。新しいState・outcome・error code・Capability・Operation・DB列・reason codeは追加していない。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
-- 対象: 本書 §21・§23・§30・§31・§33・§42・§43・§65、`SPEC-100`（§26・§43・§47・§48・§67）、`SPEC-110`（§21・§37・§39・§51・§61）、`SPEC-130`（§48）、`SPEC-150`（§30・§31・§42・§43・§44 `REL-REC-024`・§66）、`SPEC-160`（§37・§58・§59）、`SPEC-170`（§36）。
+- 対象: 本書 §21・§23・§30・§31・§33・§42・§43・§56・§65、`SPEC-100`（§26・§43・§47・§48・§67）、`SPEC-110`（§21・§37・§38・§39・§51・§61）、`SPEC-130`（§48）、`SPEC-150`（§15 `REL-DB-008`・§30・§31・§42・§43・§44 `REL-REC-024`・§66）、`SPEC-160`（§37・§58・§59）、`SPEC-170`（§36）。
 - 現在の仕様（改訂前）:
   1. `SPEC-100` §15.1 はOfferingにEntryの受付開始・終了を保存し、本書 §21 の手順10は受付の時刻条件を評価すると定めるが、Entryでどの値を使い、期間の外でどのoutcomeを返すかを定めていない。`OUTSIDE_CHECKIN_WINDOW` の意味は「Karaoke等」と書かれている。
   2. `SPEC-150` `REL-TQR-007` は、復元できないTokenでscanもFail Closedにすると定めるが、`SPEC-110` §37 の手順に復元はない。
@@ -1471,17 +1472,17 @@ UIがServer-side purpose / permission / Ticket state checkを代替してはな�
 - 要求する変更（決定）:
   1. Entry受付期間は、Offeringの `checkin_opens_at`・`checkin_closes_at` による `[開始, 終了)` とする。前も後も `OUTSIDE_CHECKIN_WINDOW` とし、Ticket Stateを変えない。`NULL` の側は制限しない。Roleによる回避を認めない。
   2. scanでは保存したTokenを復元しない。提示されたpayloadのdigestが一致するTokenがなければ `UNKNOWN_TOKEN` とする。
-  3. Entry Check-inのAuditは、成立1件につき1行とする。`ALREADY_USED` と認可後の拒否はApplication Logで追跡し、Auditを書かない。
+  3. Entry Check-inのAuditは、成立1件につき1行とする。`ALREADY_USED` と認可後の拒否はApplication Logで追跡し、Auditを書かない。Role・Capabilityの不足による拒否は、従来どおり `SPEC-160` §36.3 で記録する。
   4. 不整合のCaseを `SPEC-150` `REL-REC-024` として定める。
-  5. `COMMIT` の結果が不明な場合は、新しい接続で1回だけ照合し、自分のCheck-inを確認できた場合だけ `CHECKED_IN` とする。
+  5. `COMMIT` の結果が不明な場合は、新しい接続で1回だけ照合し、自分のCheck-inを確認できた場合だけ `CHECKED_IN` とする。判定できない場合は一時障害とし、Caseを作らない（`SPEC-150` `REL-DB-008` の例外）。
   6. 判定の優先順位を定め、lockの前に終端の結果を返してよいことと、lockの後に別の文で読み直すことを明記する。
   7. 入場権有効期間の開始（`valid_from`）の前は `OUTSIDE_CHECKIN_WINDOW` とする。
 - 理由: (1) 受付期間を設定しても効かないと、設定の意味がない。終了時刻はAdministratorが変更できるため、終了後を `TICKET_EXPIRED` にすると、延長で再び使えるTicketを期限切れと案内する。(2) digestはpayload全体のHMACなので、一致すれば提示されたQRが正しいことは確かめられている。復元を求めると、表示用の暗号鍵や材料の障害だけで正しいQRの受付が止まる。(3) `ALREADY_USED` は何も変えず、先に成立した受付は成功のAuditから追える。(4)(5)(6) 既存の規則（`SPEC-150` `REL-REC-007`・`REL-REC-008`・`REL-DB-006`〜`008`、本書 `TQR-OUT-005`・`TQR-CAN-002`）の当てはめである。(7) まだ使えない期間を表すoutcomeはほかになく、`TICKET_EXPIRED` は終わったことを表す。
 - 変更しない場合の影響: 受付期間の外でも入場できる。scanの判定が実装者の解釈に依存する。不整合を検出しても同じCaseへ収束できない。`COMMIT` の応答だけが失われた場合に、いま受け付けた利用者へ「使用済み」と案内する。
 - 影響を受ける可能性がある仕様書: 上の対象のほかにはない。`SPEC-110` `API-TKT-001`〜`003` は時刻由来のexpirationを評価しないままとする。`SPEC-090` のKaraokeの受付期間は変えない。
 - 検討した別案: 受付期間の終了後を `TICKET_EXPIRED` とする案（延長と合わず、Ticketの表示の見直しも要る）。受付期間を評価しない案（設定が効かない）。毎回復元する案と、未解決の `TQR_TOKEN_CORRELATION_INCONSISTENT` のCaseがあるTicketを止める案（どちらも、正しいQRを持つ利用者を止める）。`ALREADY_USED` を `NOOP` としてAuditに残す案（再scanのたびにAuditが増える）。
-- 決定の範囲: プロジェクト所有者が選択肢から決めたのは1・2・3である。4〜7は既存の規則の当てはめであり、本改訂のレビューで確かめる。
-- 範囲外として残す事項: Karaoke Ticketの不整合のCase。不整合を直すOperation。`valid_from`・`valid_until` に値を設定する規則と、`VALID -> EXPIRED` を進める処理。`SPEC-110` §39 のoutcomeを返すenvelopeと一時障害のcode（`API-STF-CHK-001` のrouteを実装する前に決める）。
+- 決定の範囲: プロジェクト所有者が選択肢から決めたのは1・2・3である。4〜7は既存の規則の当てはめと、5の `REL-DB-008` の例外であり、本改訂のレビューで確かめる。5で判定できないときにCaseを作らないのは、不整合を観測しておらず、次のscanがTicketとCheck-inの現在の値で必ず判定し直すためである。
+- 範囲外として残す事項: Karaoke Ticketの不整合のCaseと、Karaoke Check-inのAuditの範囲・復元の要否（`SPEC-110` `API-STF-CHK-002` を実装する前に決める）。受付期間をCustomerのTicketの表示に出すこと。不整合を直すOperation。`valid_from`・`valid_until` に値を設定する規則と、`VALID -> EXPIRED` を進める処理。`SPEC-110` §39 のoutcomeを返すenvelopeと一時障害のcode（`API-STF-CHK-001` のrouteを実装する前に決める）。
 
 ### UCR-110-035 — INCORPORATED（SPEC-110起票）
 

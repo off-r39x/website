@@ -1437,9 +1437,9 @@ Raw tokenはerror details / log / analyticsへ出さない。lookup前にpurpose
 
 - 複数の条件が成り立つ場合の優先順位は `SPEC-080` §21、受付期間は同 `TQR-CHK-017`〜`019` とする。
 - 保存されたtoken materialは復元しない（`SPEC-080` §42）。
-- 手順2のRoleは、業務transactionの中で、Tokenを読む前に `FOR SHARE` を取って再確認する。activeな `STAFF` でなくなっていれば `AUTHORIZATION_DENIED` とし、Tokenを読まない。
+- 手順2のRoleは、業務transactionの中で、Tokenを読む前に `FOR SHARE` を取って再確認する。activeな `STAFF` でなくなっていれば `AUTHORIZATION_DENIED` とし、Tokenを読まない。この拒否もCapabilityの拒否として記録する（`SPEC-160` §36.3）。
 - Ticket StateとCheck-inの不整合では、`SPEC-150` `REL-REC-024` のCaseをcommitしてから `CONSISTENCY_REVIEW_REQUIRED` を返す。
-- Auditは成立したCheck-inだけに書く（`SPEC-160` §37）。
+- `PRIVILEGED_OPERATION` のAuditは、成立したCheck-inだけに書く（`SPEC-160` §37）。
 
 ## 38. Karaoke Check-in
 
@@ -1449,7 +1449,7 @@ Raw tokenはerror details / log / analyticsへ出さない。lookup前にpurpose
 
 Capability `karaoke_checkin.execute`。
 
-Entry共通処理に加えて:
+Entry共通処理（§37 の処理順）に加えて:
 
 - purpose=`krk`
 - Ticket `FOR UPDATE` → Reservation row
@@ -1457,6 +1457,8 @@ Entry共通処理に加えて:
 - current instant ∈ `[usage_start - 10m, usage_end)`
 - cutoff=`usage_end`
 - cancellation / check-in raceはTicket rowを最初にlockして直列化
+
+§37 の処理順の下の規則のうち、token materialを復元しないこと、不整合のCase（`SPEC-150` `REL-REC-024`）、Auditの範囲は、Entryだけの規則である。Karaokeでの扱いは、本Operationを実装する前に定める（`UCR-080-001`）。Entry受付期間（`SPEC-080` `TQR-CHK-017`）はKaraokeに適用しない。
 
 ## 39. Canonical Check-in response
 
@@ -3580,7 +3582,7 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 
 ### UCR-080-001 — INCORPORATED（SPEC-080起票）
 
-- **Status:** `INCORPORATED`（本改訂 v2.49.0。プロジェクト所有者の決定、2027-01-01）。§21 の `OUTSIDE_CHECKIN_WINDOW` の意味にEntryを加え、§37 にlockの後の再検証、復元しないこと、Roleの再確認、不整合のCase、成功のAuditを、§39 と §51 に `COMMIT` の結果が不明な場合の照合を加え、§61 Acceptance 81 を足した。Operation、Capability、error code、outcomeとHTTPの対応は変えない。要求・理由・検討した別案は `SPEC-080` §69 `UCR-080-001` に記録した。
+- **Status:** `INCORPORATED`（本改訂 v2.49.0。プロジェクト所有者の決定、2027-01-01）。§21 の `OUTSIDE_CHECKIN_WINDOW` の意味にEntryを加え、§37 にlockの後の再検証、復元しないこと、Roleの再確認、不整合のCase、成功のAuditを、§38 にKaraokeへ及ばない範囲を、§39 と §51 に `COMMIT` の結果が不明な場合の照合を加え、§61 Acceptance 81 を足した。Operation、Capability、error code、outcomeとHTTPの対応は変えない。要求・理由・検討した別案は `SPEC-080` §69 `UCR-080-001` に記録した。
 
 ### UCR-070-004 — INCORPORATED（SPEC-070起票）
 
