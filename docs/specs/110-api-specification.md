@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-110
 title: API Specification
-version: 2.45.0
+version: 2.46.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -1291,15 +1291,33 @@ Capability `tickets.self.read`。owner-safe Ticket lookup。
 
 - **Method:** `GET`
 - **Path:** `/api/v1/self/entry-tickets/{ticket_ref}/qr`
-- **Auth:** owner-safe
-- **Precondition:** Ticket `VALID`
-- **DB:** Ticket current stateを確認。Active QR Tokenがなければinitial provisioning Business Causeでtransactionを実行。active partial unique `ux_qr_tokens_entry_active`がfallback。
+- **Auth:** Capability `tickets.self.read`。owner-safe Ticket lookup。
+- **Precondition:** Ticket `VALID` で、当該TicketのEntry Check-in（`SPEC-100` §26）がない。
+- **DB:** Active QR Tokenがあれば再利用し、なければBusiness Cause `(Ticket, initial-active-token)`（`SPEC-080` `TQR-TOK-010`）で1件だけ発行する。active partial unique `ux_qr_tokens_entry_active` が最後の防御である（`SPEC-150` `REL-TQR-001`）。
 - **Token:** keyed digest lookup + protected material。Clientへ返すのはQR payloadのみ。
 - **Response:** `{ ticket_ref, qr_payload: "r39x1.ent.<43>", state:"VALID" }`
-- **Terminal state:** `USED/CANCELED/EXPIRED`は409 `STATE_CONFLICT`。有効QRとして返さない。
-- **Logs:** qr_payload / raw tokenを通常logへ出さない。
+- **Logs:** qr_payload / raw token / 復号した材料 / HMACの入力を、log・error・Caseへ出さない（`SPEC-150` `REL-TQR-011`）。
 
-Trace: `TQR-TKT-*`, `TQR-TOK-*`, `TQR-DSP-*`, `DB-QR-*`, `ux_qr_tokens_entry_active`.
+対象とrequest:
+
+- 対象の条件は `API-TKT-001` と同じとする。存在しないTicket、別OwnerのTicket、Orderが `CONFIRMED` でないTicketは、同じ `404 RESOURCE_NOT_FOUND` とする（§22、`BR-TKT-007`、`TQR-TKT-002`）。`ticket_ref` は §9 に従う。query parameterは読まず、未知のquery parameterがあっても応答を変えない。`Idempotency-Key` は受けない（§18 の対象でない。§52）。
+- 応答（errorを含む）は `SPEC-140` `SEC-WEB-009` のcache headerを付ける。
+- 時刻由来のexpirationは評価しない（`API-TKT-001`・`002` の後の段落と同じ理由）。
+
+判定は次の順とし、先に当たったものを返す。errorの `details` は、2・3・4では `null` とする。
+
+1. Ticketのowner-safeな取得（404）と、その後のRate Limitの段階3（§24.1、`API-RLC-007`。参照は `ticket_ref`）。段階3の後に、Owner・OrderのState・Ticket State・Check-inを現在の値で読み直す。
+2. Ticket Stateが `USED` / `CANCELED` / `EXPIRED`: `409 STATE_CONFLICT`。Active QR Tokenが残っていても返さない（`TQR-DSP-005`）。終端のStateとCheck-inの不整合（`USED` でCheck-inがない等）でも同じとする。
+3. Ticket Stateが `VALID` でCheck-inがある（`SPEC-080` §43）: QRを返さず、発行もせず、`409 CONSISTENCY_REVIEW_REQUIRED` とする。Stateを変えず、Caseを作らない。追跡（`TQR-REC-005`）は `API-TKT-002` と同じく、Check-inの経路（`TQR-OUT-005`、`TQR-REC-006`）と `SPEC-150` §42 の照合（`REL-TQR-010`）が行う。観測は `SPEC-160` §26 の `ticket.consistency_check.completed`（`failure_class=CONSISTENCY_FAILURE`）で行う。
+4. Active QR Tokenがあり、それを復元できない: 新しいTokenを発行せず（`REL-TQR-007`）、次のとおりとする。どちらも `SPEC-160` §22.2 の `security.fail_closed.triggered`（`control_category=qr_key`。`failure_class` は `SPEC-150` §30）を出す。
+   - 読取りを許可したkey version（`SPEC-150` `REL-TQR-005`）の行で、AEADの認証に失敗した、保護された材料の形が正しくない、または復元したpayloadのlookup digestが行の値と一致しない: `SPEC-150` `REL-REC-023` のCaseをcommitしてから `409 CONSISTENCY_REVIEW_REQUIRED`。
+   - 行のkey versionが、読取りを許可したversionにない: 鍵の設定またはkey migrationの未完了であり、Ticketの不整合と断定しない。`503 TEMPORARY_UNAVAILABLE` とし、Caseを作らない。追跡は `SPEC-150` §42 の「QR key-version migration incomplete」の照合が行う。
+5. Active QR Tokenがなければ発行する。同時に発行した要求はすべて同じTokenを返す。発行のtransactionの中でTicketが2・3の状態に変わったと分かれば、発行をrollbackして2・3の応答を返す。
+6. 乱数源の失敗で発行できない場合は、何も書かず `503 TEMPORARY_UNAVAILABLE` とする（`TQR-TOK-011`。OrderとTicketを変えない）。DBの一時失敗は §50・§51 に従い `503 DATABASE_TEMPORARY_FAILURE` とする。発行の `COMMIT` の結果が不明な場合は、新しい接続でActive QR Tokenを読み直し、あればそれを返し、なければ、または読めなければ `503 DATABASE_TEMPORARY_FAILURE` とする（再要求は同じBusiness Causeで収束する。`SPEC-150` `REL-DB-006`〜`008`）。
+
+payloadは、Tokenがcommitされていることを確かめた後にだけ返す。応答にkey version、digest、Internal ID、Check-inの情報を含めない（§55）。
+
+Trace: `TQR-TKT-*`, `TQR-TOK-*`, `TQR-DSP-*`, `TQR-REC-005`, `DB-TQR-*`, `ux_qr_tokens_entry_active`, `REL-TQR-001`, `REL-TQR-007`, `REL-REC-023`.
 
 ---
 
@@ -2576,6 +2594,7 @@ DB outageを「sold out」「unknown token」「empty list」に変換しない�
 | Webhook | Stripe Event ID unique | processed/ignored replay |
 | Payment Confirmation | Order / payment binding + state + entitlement uniques | no double confirmation |
 | Entry Ticket issuance | `(Order Item, issuance ordinal)` unique | existing Ticket reuse |
+| Entry QR initial provisioning | `(Ticket, initial-active-token)` + `ux_qr_tokens_entry_active` | existing Active Token reuse |
 | Slot generation | batch cause + deterministic candidate; exact unique | exact existing reuse |
 | Karaoke Hold | Slot active partial unique + Order relation | one active winner |
 | Reservation | Order Item / Slot / Hold unique | existing Reservation reuse |
@@ -2893,6 +2912,7 @@ resolveConsistencyReviewCase()
 76. canonical JSON Operationは、UTF-8として正しくないbyte列（不正な先頭byte、途中で切れた多byte文字、overlong表現、surrogateのUTF-8表現を含む）を含むbodyを、U+FFFDへ置き換えて受け付けず `400 MALFORMED_REQUEST` とし、Domain state・Transport Idempotencyの記録・Auditを変えない。先頭のBOM 1つは読み飛ばし、正しい多byte文字（U+FFFDそのものを含む）は受け付ける（§13.1、`UCR-110-033`）。
 77. `API-TKT-001`・`002` は §33 の形で返し、検証済みPrincipalのBusiness ProfileがOwnerで、Orderが `CONFIRMED` のEntry Ticketだけを対象とする（Owner条件とOrder Stateの条件は同じqueryに含める）。一覧はTicket Stateを問わず全件を `issued_at DESC, public_ref DESC` で返し、`limit` と `cursor` 以外のqueryを `400` とし、cursorを本人のBusiness Profileに結び付け、別のProfileのcursorを `400 VALIDATION_FAILED` とする。詳細は、存在しない・他人の・Orderが `CONFIRMED` でないTicketを同じ `404 RESOURCE_NOT_FOUND` とし、query parameterを読まず、Check-inの行があれば `check_in` に `checked_in_at` を、なければ `null` を返す。Ticket StateとCheck-inが食い違っていても保存値を返し、`500` にせず、Caseを作らず、Stateを変えない（受付可否の表示は、`state` が `VALID` で `check_in` が `null` の場合だけ使用可能とする。`SPEC-050` §18.6）。時刻由来のexpirationは評価しない。`state` は保存値をそのまま返して時刻から導かず、`offering.name` は購入時の `item_name_snapshot` とする。issuance ordinalとそれから導ける番号、Internal ID、Owner・Staff・Role Assignmentの識別子、`valid_from`・`valid_until`、QR payload・token、Stripe ID、Eventの情報を返さない。DB障害は一覧を空の一覧に、詳細を `404` に変えず、`503 DATABASE_TEMPORARY_FAILURE` とする（§50、§51。`UCR-110-034`）。
 78. `API-WHK-001` は、Payment Bindingへ解決できないSessionの `checkout.session.completed`・`checkout.session.expired` をStripeを照会せずCaseを作らずにReceipt `REVIEW_REQUIRED`（200）とし、`completed` で取り直したSessionが `complete`・`paid` でなければ `FAILED_RETRYABLE`（500）、Payment Bindingの非activeと `mode`・金額・通貨・correlationの不一致、Order `PREPARED`、未支払側の終端のOrderでは確定せず、Case（`SPEC-150` `REL-REC-021`・`REL-REC-022`）とReceipt `REVIEW_REQUIRED`（200）を同じtransactionでcommitする。`checkout.session.expired` は `SPEC-150` `REL-PAY-019` のとおり `PROCESSED`・`REVIEW_REQUIRED`・`IGNORED`・`FAILED_RETRYABLE` とする（`UCR-150-012`）。
+79. `API-TKT-003` が、最初の表示で1件だけQR Tokenを発行し、2回目以降と並行する要求で同じpayloadを返し、`USED` / `CANCELED` / `EXPIRED` では `409 STATE_CONFLICT`、`VALID` でCheck-inがあるTicketと復元できないTokenではQRを返さず新しいTokenも発行せずに §33 のerrorを返し、payloadをlogとerrorに出さない。
 
 ---
 
@@ -3521,6 +3541,28 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 - 変更しない場合の影響: 一覧・詳細のkey、種別名の出どころ、ordinalの扱い、Check-inの中身、未確定のOrderのTicketの応答を実装が推測で決める。Webは接続先の形を決められず、`SPEC-050` の表示項目を満たせるかが実装に依存する。`API-TKT-003` とStateの扱いが食い違いうる。
 - 影響を受ける可能性がある仕様書: SPEC-050（§18.6 の「受付に使用できるかどうか」とState / Actionの表を、`state` と `check_in` で判定する形にした。v2.7.0。§18.5 は本改訂の形で満たし、変更不要）、SPEC-080（`TQR-DSP-001`〜`004` と §15 の手順。変更不要。§15 の手順6は `PG-MYP-006` にも及ぶが、Entryの入場権有効期間を定める規則がないため現時点で評価するものはない。§43 の不整合の扱いは変えない）、SPEC-150（§42 の照合、`REL-TQR-010`。変更不要）、SPEC-100（変更不要。runtimeの列単位のSELECTは実装のmigrationで足す）、SPEC-060（`tickets.self.read` は既存。変更不要）、SPEC-140（変更不要）、SPEC-170（本文の変更は不要で、Test Case IDは実装のWork Planが割り当てる）、SPEC-200（変更不要）。
 - 範囲外として残す事項: Entryの入場権有効期間の規則（定めるときに `API-TKT-001`〜`003` の時刻由来の評価を合わせて見直す）。`API-TKT-003` のQR表示の可否の判定（`VALID` でCheck-inがあるTicketにQRを返すかを含む。`SPEC-080` §16・`TQR-REC-005`。PR-L1-5cの範囲）。Karaoke・Goodsの本人向け一覧・詳細（`API-KRK-SELF-*`、`API-GDS-SELF-*`）。Webのmockの型（`offeringName` など）を本文の形へ合わせること（実装の作業）。
+
+### UCR-110-035 — INCORPORATED
+
+- **Status:** `INCORPORATED`（本改訂 v2.46.0 で §33・§52・§61 へ反映。プロジェクト所有者の決定、2026-12-31、`SPEC-000` §8）。新しいerror code・State・Capability・Operation・DB列・reason codeは追加していない。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
+- 対象: `SPEC-110` §33（`API-TKT-003`）、§52、§61、`SPEC-080` §16・§42・§43、`SPEC-150` §30・§43・§44（`REL-REC-023`）、`SPEC-100` §43・§48、`SPEC-050` §18.7、`SPEC-170` §35。
+- 現在の仕様（改訂前）: `API-TKT-003` は `VALID` を前提とし、終端のStateを `409 STATE_CONFLICT` とするだけで、`VALID` でCheck-inがあるTicket（`UCR-110-034` が範囲外として残した事項）、保存したTokenを復元できない場合、404の対象、`details`、判定の順、`COMMIT` の結果が不明な場合を定めていなかった。`SPEC-080` §16 は `VALID` を「可」とし、同 §43 と `SPEC-050` §18.6 は `VALID` でCheck-inがある状態を不整合とし、読み方が一つに決まらなかった。`SPEC-150` `REL-TQR-007` はConsistency Reviewへ送ることを求めるが、`dedupe_key`・対象FK・`details` を定める規則がなかった。
+- 要求する変更（決定）:
+  1. `VALID` でCheck-inがあるTicketには、QRを返さず発行もせず `409 CONSISTENCY_REVIEW_REQUIRED` を返す。本OperationはCaseを作らない。
+  2. 読取りを許可したkey versionのTokenを復元できない場合は、`TQR_TOKEN_CORRELATION_INCONSISTENT` のCaseを `REL-REC-023` のkeyで作り、`409 CONSISTENCY_REVIEW_REQUIRED` を返す。
+  3. 許可していないkey versionのTokenは、Caseを作らず `503 TEMPORARY_UNAVAILABLE` を返す。
+  4. 2・3とも新しいTokenを発行せず、`security.fail_closed.triggered`（`qr_key`）を出す。
+  5. 404の対象、query parameter、`details`、時刻由来のexpiration、Capability、cache headerを `API-TKT-001`・`002` とそろえ、判定の順と `COMMIT` の結果が不明な場合を定める。
+- 理由: (1) Check-inがあるTicketのQRは受付で成立せず（`TQR-REC-006`）、`SPEC-050` §18.6 はそのTicketのQR Actionを無効にする。同じ性質のKaraokeの不整合は「有効QRを返さず」とする（`TQR-DSP-007`）。(2) Caseを作る経路を照合とCheck-inに限ると、二重の起票が起きず、そのreasonの `dedupe_key` を1か所で定められる。(3) 許可していないversionは、鍵の設定を直すかkey migrationを終えれば、行を変えずに直る。Ticketごとの不整合として起票すると、設定の誤り1つで表示したTicketの数だけCaseができる。
+- 検討した別案:
+  - `VALID` でCheck-inがあってもQRを返す案: 受付で必ず拒否されるQRを「利用可能」として渡すため不採用。
+  - 同じ場合に `409 STATE_CONFLICT` を返す案: 通常の終端と区別できず、調査の対象であることが伝わらないため不採用。
+  - 同じ場合に本OperationでもCaseを作る案: 照合と同じkeyの規則をここで先に定める必要があり、本件の範囲を超えるため不採用。照合の実装（PR-L1-5d以降）で `REL-TQR-010` のkeyを定めるときに見直せる。
+  - 許可していないversionを `SECURITY_KEY_VERSION_INCONSISTENT` のCaseと409にする案: 上の理由(3)で不採用。
+  - 復元できないTokenを失効させて新しいTokenを発行する案: `REL-TQR-007` に反するため不採用。
+- 変更しない場合の影響: 実装が不整合の扱いを推測し、受付で拒否されるQRを渡すか、復元できない行に対して新しいTokenを作って原因を隠すおそれがある。
+- 影響を受ける可能性がある仕様書: `SPEC-050`、`SPEC-080`、`SPEC-100`、`SPEC-150`、`SPEC-170`（本改訂で反映）。`SPEC-140`・`SPEC-160` は変更なし。
+- 範囲外として残す事項: Karaoke QR（`API-KRK-SELF-003`）の同じ場合の扱い。`TQR_CHECKIN_STATE_INCONSISTENT`・`TQR_KEY_MIGRATION_FAILED`・`SECURITY_KEY_VERSION_INCONSISTENT` の `dedupe_key`（照合を実装するときに定める）。Check-inの経路（`API-STF-*`）で復元・照合に失敗した場合の起票の実装。
 
 ### UCR-070-004 — INCORPORATED（SPEC-070起票）
 

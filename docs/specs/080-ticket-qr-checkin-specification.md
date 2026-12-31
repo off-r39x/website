@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-080
 title: Ticket, QR and Check-in Specification
-version: 2.0.0
+version: 2.1.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -413,7 +413,8 @@ QR Tokenは**支払確定前に生成・提供してはならない**。
 
 | Entry Ticket State | Server-side QR payload返却 | 利用者向け意味 |
 |---|---|---|
-| `VALID` | Owner確認後に可 | Entry受付へ提示可能 |
+| `VALID`（Entry Check-inがない） | Owner確認後に可 | Entry受付へ提示可能 |
+| `VALID` でEntry Check-inがある（§43 の不整合） | 不可。初回発行もしない | 表示できない（確認が必要） |
 | `USED` | 不可 | 使用済み |
 | `CANCELED` | 不可 | 取消済み |
 | `EXPIRED` | 不可 | 失効済み |
@@ -421,6 +422,8 @@ QR Tokenは**支払確定前に生成・提供してはならない**。
 **TQR-DSP-005:** `USED` / `CANCELED` / `EXPIRED` Ticketへ、以前のActive TokenがServer-sideに残っていても「利用可能QR payload」として返してはならない。
 
 **TQR-DSP-006:** Browser cache / screenshotに旧QRが残っていても、その表示状態をTicket有効性のAuthorityにしない。Staff Scan時にBusiness Database current stateを再評価する。
+
+`VALID` でEntry Check-inがあるTicketは、受付が成立しない（`TQR-REC-006`）ため、QRを返さずConsistency Failureとして扱う（`TQR-DSP-007` と同じ考え方）。応答は `SPEC-110` `API-TKT-003` とする（`UCR-110-035`）。
 
 ---
 
@@ -929,7 +932,10 @@ Check-in transactionがCommitした後、responseがClientへ届かなかった�
 | Token purposeとTicket type不一致 | `CONSISTENCY_REVIEW_REQUIRED` またはwrong-purposeの安全なreject。state変更なし |
 | Token relationが存在するがTicket不存在 | `CONSISTENCY_REVIEW_REQUIRED` |
 | Active Tokenが同一Ticketに複数 | `CONSISTENCY_REVIEW_REQUIRED`。どれかを便宜的に採用しない |
-| encrypted token materialが復元不能 | Customer QR表示Failure。Ticket state変更なし |
+| encrypted token materialが復元不能、または復元したTokenのlookup digestが不一致（読取りを許可したkey version） | Customer QR表示Failure。`CONSISTENCY_REVIEW_REQUIRED`。Ticket state変更なし。新しいTokenを自動発行しない |
+| Tokenのkey versionが読取りを許可したversionにない | Customer QR表示Failure（一時Failure）。Ticket state変更なし。新しいTokenを自動発行しない |
+
+復元できない場合の応答は `SPEC-110` `API-TKT-003`、Caseは `SPEC-150` `REL-REC-023` とする。
 
 **TQR-REC-004:** Correlation Failureを解消するためTicket Owner、Ticket State、Check-inを推測変更しない。
 
@@ -949,6 +955,8 @@ Check-in transactionがCommitした後、responseがClientへ届かなかった�
 **TQR-REC-005:** 上記を検出した場合、既存確定Dataを削除・上書きせずConsistency Review対象として追跡する。
 
 **TQR-REC-006:** Staffへは `CONSISTENCY_REVIEW_REQUIRED` 相当の運用failureを返し、通常受付成功にしない。
+
+CustomerへのQR表示（`SPEC-110` `API-TKT-003`）が `VALID` でCheck-inがあるTicketを見つけた場合は、QRを返さず、Stateを変えず、Caseも作らない。`TQR-REC-005` の追跡は、Check-inの経路と `SPEC-150` §42 の照合が行う。
 
 具体的なCase作成、修復判定、operator手順は `SPEC-150`、観測・auditは `SPEC-160` が定義する。
 
@@ -1415,6 +1423,10 @@ UIがServer-side purpose / permission / Ticket state checkを代替してはな�
 
 ## 69. 上流仕様変更要求
 
-なし。
-
 本書の策定にあたり、`SPEC-000`〜`SPEC-070` のState、Requirement、Business Rule、User Flow、Page、Authentication / Authorization、Payment / Refund境界を変更しなければ成立しない矛盾は確認されなかった。
+
+### UCR-110-035 — INCORPORATED（SPEC-110起票）
+
+- **Status:** `INCORPORATED`（本改訂 v2.1.0。プロジェクト所有者の決定、2026-12-31）。
+- 内容: `VALID` でEntry Check-inがあるTicketのQR表示の可否と、保存したTokenを復元できない場合の扱いを定める。全文は `SPEC-110` の同じ番号の記録とする。
+- 本書側反映: §16 の表と注記、§42 の表、§43 の追跡の分担。新しいState・outcomeは追加していない。
