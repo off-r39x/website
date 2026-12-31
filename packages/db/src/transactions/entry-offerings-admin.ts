@@ -11,7 +11,8 @@
 // the re-evaluation on the locked row merged with the body (period, capacity, currency, in that order), the other sales settings read
 // WITHOUT a row lock (only when the body has a currency), the conditional UPDATE of the changed columns, the Audit Event, the record's
 // result. A refusal rolls back to the SAVEPOINT (the transaction commits empty: no record, no Audit Event, API-IDM-004); the denial
-// Audit Event is written by `recordDenial` in its own short transaction afterwards (SPEC-160 section 36.3). A 23514 after the
+// Audit Event is written by `recordDenial` in its own short transaction afterwards (SPEC-160 section 36.3). That COMMIT commits
+// nothing, so a lost answer to it (commit_unknown, the deadline during it included) still answers the refusal. A 23514 after the
 // re-evaluation is a defect of the judgement: it is thrown (500, rolled back), never turned into a 422 (SPEC-110 section 50); this repository writes no log of its own for it
 // (the generic `transaction()` log carries the sqlstate; naming the constraint there is a follow-up). When the Audit Event insert of
 // this transaction is what ended it (an error it threw, or the transaction deadline reached while it was in flight), `update` answers
@@ -472,6 +473,17 @@ class EntryOfferingUnrespondableError extends Error {
   }
 }
 
+/** The refusals of updateOnce. Each goes back to the SAVEPOINT first, so the COMMIT after it commits nothing (API-IDM-004). */
+type EntryOfferingRefusal = Extract<
+  EntryOfferingUpdateResult,
+  { status: "reused" | "not_found" | "stale" | "rule_violation" }
+>;
+const isRefusal = (result: EntryOfferingUpdateResult): result is EntryOfferingRefusal =>
+  result.status === "reused" ||
+  result.status === "not_found" ||
+  result.status === "stale" ||
+  result.status === "rule_violation";
+
 async function back(client: PoolClient): Promise<void> {
   await client.query(`ROLLBACK TO SAVEPOINT ${SAVEPOINT}`);
 }
@@ -785,18 +797,34 @@ export function createEntryOfferingAdminRepository(pool: Pool) {
     },
 
     /**
-     * API-ADM-ENT-SALES-003. Order of statements: see the head of this file. `commit_unknown` is a lost COMMIT answer (the same key
-     * settles it as a replay), `unavailable` a temporary database failure and `audit_write_failed` an Audit Event that could not be
-     * inserted (rolled back); any other failure (a CHECK violation) throws.
+     * API-ADM-ENT-SALES-003. Order of statements: see the head of this file. `commit_unknown` is a lost COMMIT answer of a success,
+     * a NOOP or a replay (the same key settles it as a replay); a refusal is answered as it is (nothing to commit). `unavailable`
+     * is a temporary database failure and `audit_write_failed` an Audit Event that could not be inserted (rolled back); any other
+     * failure (a CHECK violation) throws.
      */
     async update(input: EntryOfferingUpdateInput): Promise<EntryOfferingUpdateResult> {
       checkUpdate(input);
       const audit: AuditFailures = { thrown: new WeakSet(), inFlight: false };
       try {
-        const done = await transaction(pool, (client) => updateOnce(client, input, audit), {
-          queryName: UPDATE_QUERY,
-        });
-        return done.status === "committed" ? done.value : { status: "commit_unknown" };
+        // The result of the attempt whose COMMIT was sent: transaction() answers commit_unknown only after that attempt's callback
+        // returned, and never retries after it. Reset at the start of every attempt, so an earlier attempt's result is never used.
+        const attempt: { result: EntryOfferingUpdateResult | undefined } = { result: undefined };
+        const done = await transaction(
+          pool,
+          async (client) => {
+            attempt.result = undefined;
+            attempt.result = await updateOnce(client, input, audit);
+            return attempt.result;
+          },
+          { queryName: UPDATE_QUERY },
+        );
+        if (done.status === "committed") return done.value;
+        // A refusal went back to the SAVEPOINT taken before the claim, so its COMMIT had nothing to commit: whether that empty
+        // COMMIT was answered changes nothing, and the refusal is answered (the caller writes its denial Audit Event,
+        // SPEC-110 section 48.1 Transaction, SPEC-160 section 36.3). A success, a NOOP and a replay stay commit_unknown (the
+        // same key settles them).
+        const decided = attempt.result;
+        return decided !== undefined && isRefusal(decided) ? decided : { status: "commit_unknown" };
       } catch (error) {
         const temporary = isDatabaseTemporaryFailure(error);
         if (endedByAuditInsert(audit, error))

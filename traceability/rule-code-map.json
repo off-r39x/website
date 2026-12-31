@@ -3746,7 +3746,8 @@
         "apps/api/src/api/routes/self-orders.ts",
         "packages/db/src/transactions/order-release.ts",
         "packages/db/src/transactions/owner-ticket-qr.ts",
-        "apps/api/src/api/services/owner-ticket-qr.ts"
+        "apps/api/src/api/services/owner-ticket-qr.ts",
+        "packages/db/src/transactions/entry-offerings-admin.ts"
       ],
       "test_case_ids": [
         "TC-API-004-001",
@@ -3769,9 +3770,11 @@
         "TC-REL-TMO-003-005",
         "TC-INV-010-07-002",
         "TC-REL-DB-008-002",
-        "TC-API-003-227"
+        "TC-API-003-227",
+        "TC-API-ADM-ENT-SALES-003-048",
+        "TC-API-ADM-ENT-SALES-003-049"
       ],
-      "notes": "Real COMMIT-ack loss is unknown and discards session; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): lost COMMIT acknowledgement is commit_unknown and the same key converges; UCR-110-017: a 57014 on COMMIT is commit_unknown; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): an unknown COMMIT result is commit_unknown and the same call converges"
+      "notes": "Real COMMIT-ack loss is unknown and discards session; PR-L1-2c Entry purchase start transaction (G3 DB / G10 concurrency, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): lost COMMIT acknowledgement is commit_unknown and the same key converges; UCR-110-017: a 57014 on COMMIT is commit_unknown; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): an unknown COMMIT result is commit_unknown and the same call converges; PR-L2-6 API-ADM-ENT-SALES-003 (plan v1.17, G3 / G4, synthetic evidence; G8 not executed): commit_unknown after an attempt that decided a refusal answers that refusal, since the refusal went back to the SAVEPOINT and its COMMIT had nothing to commit (transaction() is unchanged and still logs reliability.unknown_result.opened)"
     },
     {
       "rule_id": "REL-DB-007",
@@ -3948,7 +3951,8 @@
         "packages/providers/stripe/src/same-key-write.ts",
         "apps/api/src/api/services/checkout-activation.ts",
         "packages/providers/stripe/src/checkout.ts",
-        "packages/providers/stripe/src/checkout-closure.ts"
+        "packages/providers/stripe/src/checkout-closure.ts",
+        "packages/db/src/transactions/entry-offerings-admin.ts"
       ],
       "test_case_ids": [
         "TC-COMMON-004",
@@ -3972,9 +3976,10 @@
         "TC-STRIPE-AUDIT-002",
         "TC-STRIPE-AUDIT-003",
         "TC-REL-PAY-016-001",
-        "TC-REL-REC-002-402"
+        "TC-REL-REC-002-402",
+        "TC-API-ADM-ENT-SALES-003-048"
       ],
-      "notes": "Abort-aware bounded caller deadline; transaction(): a deadline (the 8 s wall clock or a retry-budget-shortened one) reached while COMMIT is in flight records reliability.timeout.occurred as UNKNOWN_RESULT / PENDING, without sqlstate, just before reliability.unknown_result.opened, and no retry exhaustion"
+      "notes": "Abort-aware bounded caller deadline; transaction(): a deadline (the 8 s wall clock or a retry-budget-shortened one) reached while COMMIT is in flight records reliability.timeout.occurred as UNKNOWN_RESULT / PENDING, without sqlstate, just before reliability.unknown_result.opened, and no retry exhaustion; PR-L2-6 plan v1.17: the deadline during the empty COMMIT of a refusal answers the refusal"
     },
     {
       "rule_id": "DEV-REL-002",
@@ -7762,7 +7767,8 @@
         "TC-API-ADM-ENT-SALES-003-033",
         "TC-API-ADM-ENT-SALES-003-036",
         "TC-API-ADM-ENT-SALES-003-041",
-        "TC-API-ADM-ENT-SALES-003-044"
+        "TC-API-ADM-ENT-SALES-003-044",
+        "TC-API-ADM-ENT-SALES-003-048"
       ],
       "notes": "implementation mapping only: replay record primitives exist in packages/db; no business Operation mounts them yet; the minimal transaction is for an Operation that succeeds without a business update; PR-L1-2c Entry purchase start transaction (G3 DB, synthetic evidence; the route and service are PR-L1-2d, G8 not executed): the record is written in the business transaction; a lost COMMIT acknowledgement is commit_unknown and the same key converges; PR-L1-2e-2 releaseOrderResources() (G3 DB / G10 concurrency, synthetic evidence; no route, G8 not executed): an already released Order is a NOOP success that leaves a record; a rejection rolls back to a savepoint and leaves none; the release no longer returns early on a matching record: it judges the current Order state (SPEC-110 section 30); PR-L1-2e-3 API-ORD-002 (G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; the Provider side is a test double, G8 and G9 not executed): the minimal transactions: the record before the Provider operation and the NOOP success of a CANCELED Order; PR-L2-4b Role Assignment grant / deactivation (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): Role Assignment grant / deactivation replay record; PR-L2-5d-2 API-ADM-CNT-019 / 020 Sponsor Logo create and update (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the replay record is claimed before the row lock and written with the change; PR-L2-6 Entry Ticket Offering admin API (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): a refusal leaves no record; a NOOP success writes the record and the NOOP Audit Event in the judging transaction, and an Audit failure rolls both back (API-IDM-004 exception for API-ADM-ENT-SALES-003, #176)"
     },
@@ -11577,9 +11583,11 @@
         "TC-API-ADM-ENT-SALES-003-045",
         "TC-SEC-API-015-001",
         "TC-API-ADM-ENT-SALES-003-046",
-        "TC-API-ADM-ENT-SALES-003-047"
+        "TC-API-ADM-ENT-SALES-003-047",
+        "TC-API-ADM-ENT-SALES-003-048",
+        "TC-API-ADM-ENT-SALES-003-049"
       ],
-      "notes": "PR-L2-6 Entry Ticket Offering admin API (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): PATCH /api/v1/admin/entry-offerings/{offering_ref} behind entry_sales.manage: one transaction (replay record, Offering FOR UPDATE, expected_updated_at, period / capacity / currency re-evaluation on the locked row, conditional UPDATE of an allowlisted column set, Audit Event, record result); 409 / 422 write a denial Audit Event in a short own transaction; a 23514 is a 500, never a 422; a body with a currency takes the advisory lock of the initial data seed (SPEC-100 DB-SEED-002) after the replay record claim and before the Offering FOR UPDATE, a body without it and a replay do not; a currency change committed first is seen by an initial data seed that takes the lock after it (DB-SEED-003 (b)); a row the response schema refuses is rolled back before the COMMIT (no write, record or Audit Event) and answered 500; the response schemas compare the millisecond-truncated sales period and check-in window with <=, so two ends in one millisecond are answered and only a reversal is refused (user decision J-10); the request body keeps <; an instant outside years 0001-9999 is read as 'out-of-range' (500 when it reaches a response or a cursor), and the period is judged on the instant order, not on that text; an Audit Event insert that ends the update's transaction is audit_write_failed (an error the insert threw, or the transaction deadline reached while the insert is in flight; a deadline before the insert, after it succeeded, or in a retry before its own insert is unavailable): rolled back, then observability.audit.write_failed and r39x_audit_write_failures_total once each (the 500 / 503 is unchanged); a denial Audit that cannot be written is counted too"
+      "notes": "PR-L2-6 Entry Ticket Offering admin API (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): PATCH /api/v1/admin/entry-offerings/{offering_ref} behind entry_sales.manage: one transaction (replay record, Offering FOR UPDATE, expected_updated_at, period / capacity / currency re-evaluation on the locked row, conditional UPDATE of an allowlisted column set, Audit Event, record result); 409 / 422 write a denial Audit Event in a short own transaction, also when the answer to the refusal's empty COMMIT is lost or the deadline comes during it (the refusal went back to the SAVEPOINT taken before the claim, so nothing could commit; 404 and 409 IDEMPOTENCY_KEY_REUSED likewise; a success, a NOOP and a replay stay commit_unknown, 503); a 23514 is a 500, never a 422; a body with a currency takes the advisory lock of the initial data seed (SPEC-100 DB-SEED-002) after the replay record claim and before the Offering FOR UPDATE, a body without it and a replay do not; a currency change committed first is seen by an initial data seed that takes the lock after it (DB-SEED-003 (b)); a row the response schema refuses is rolled back before the COMMIT (no write, record or Audit Event) and answered 500; the response schemas compare the millisecond-truncated sales period and check-in window with <=, so two ends in one millisecond are answered and only a reversal is refused (user decision J-10); the request body keeps <; an instant outside years 0001-9999 is read as 'out-of-range' (500 when it reaches a response or a cursor), and the period is judged on the instant order, not on that text; an Audit Event insert that ends the update's transaction is audit_write_failed (an error the insert threw, or the transaction deadline reached while the insert is in flight; a deadline before the insert, after it succeeded, or in a retry before its own insert is unavailable): rolled back, then observability.audit.write_failed and r39x_audit_write_failures_total once each (the 500 / 503 is unchanged); a denial Audit that cannot be written is counted too"
     },
     {
       "rule_id": "BR-SAL-008",
@@ -11639,7 +11647,8 @@
         "TC-API-ADM-ENT-SALES-003-038",
         "TC-API-ADM-ENT-SALES-003-039",
         "TC-API-ADM-ENT-SALES-003-040",
-        "TC-API-ADM-ENT-SALES-003-045"
+        "TC-API-ADM-ENT-SALES-003-045",
+        "TC-API-ADM-ENT-SALES-003-049"
       ],
       "notes": "PR-L2-6 Entry Ticket Offering admin API (G1 unit / G3 DB / G4 API / G5 security / G10 concurrency, synthetic evidence; G8 not executed): success, NOOP, the 409 and the 422 after the guard, and the Capability denial are Audit Events (UCR-160-008); 400 / 404 / 429 / 503 and a replay are not"
     },
@@ -11818,7 +11827,8 @@
         "apps/api/src/api/app.ts",
         "apps/api/src/bootstrap/index.ts",
         "apps/api/src/api/routes/admin-sponsor-logos.ts",
-        "apps/api/src/api/routes/admin-sales.ts"
+        "apps/api/src/api/routes/admin-sales.ts",
+        "packages/db/src/transactions/entry-offerings-admin.ts"
       ],
       "test_case_ids": [
         "TC-API-006-402",
@@ -11834,9 +11844,10 @@
         "TC-API-ADM-CNT-007-003",
         "TC-API-ADM-CNT-007-202",
         "TC-API-ADM-ENT-SALES-003-039",
-        "TC-API-ADM-ENT-SALES-003-040"
+        "TC-API-ADM-ENT-SALES-003-040",
+        "TC-API-ADM-ENT-SALES-003-049"
       ],
-      "notes": "PR-L2-5-0 L2-5 common helper (G1 unit / G3 DB / G5 security, synthetic evidence; G8 not executed): a Capability denial of a signed-in Actor is audited once in its own transaction and never changes the answer; a denial Audit that cannot be written counts r39x_audit_write_failures_total (the high-risk mutation rollback of section 36.1 is not included, Issue #185); PR-L2-5d-2 API-ADM-CNT-019 / 020 Sponsor Logo create and update (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the Capability denial of 019 / 020 is audited, and an Audit Event a mutation cannot write is logged and counted; PR-L2-6: the denials of API-ADM-ENT-SALES-001 / 002 / 003 are counted with their Operation"
+      "notes": "PR-L2-5-0 L2-5 common helper (G1 unit / G3 DB / G5 security, synthetic evidence; G8 not executed): a Capability denial of a signed-in Actor is audited once in its own transaction and never changes the answer; a denial Audit that cannot be written counts r39x_audit_write_failures_total (the high-risk mutation rollback of section 36.1 is not included, Issue #185); PR-L2-5d-2 API-ADM-CNT-019 / 020 Sponsor Logo create and update (G1 unit / G3 DB / G4 API / G5 security, synthetic evidence; G8 not executed): the Capability denial of 019 / 020 is audited, and an Audit Event a mutation cannot write is logged and counted; PR-L2-6: the denials of API-ADM-ENT-SALES-001 / 002 / 003 are counted with their Operation; the denial of 003 is written also after a lost answer to the refusal's empty COMMIT (plan v1.17)"
     },
     {
       "rule_id": "SPEC-110-9",
