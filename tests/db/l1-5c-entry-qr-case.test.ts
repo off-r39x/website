@@ -34,6 +34,7 @@ import {
   tqrDedupeKey,
 } from "../harness/db/owner-ticket-qr-fixtures.ts";
 import { eventsOf, type QrAnswer, qrApp } from "../harness/db/owner-ticket-qr-rig.ts";
+import { changingPoolStatement } from "../harness/db/statement-faults.ts";
 import { syntheticQrKeyring } from "../harness/qr.ts";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -510,6 +511,98 @@ describe("TC-REL-REC-023-004 a rotation that races the recording of the Case: th
       await barrier.remove();
     }
     expect(await casesOf(admin, ticket)).toHaveLength(1);
+  });
+
+  // Between the first read of the Case transaction and its INSERT, in each pass: nothing holds the Ticket row there.
+  const BEFORE_CASE_INSERT = /^SAVEPOINT entry_qr_case$/;
+  const replace = async (client: Client, ticket: QrTicket, damage: TokenDamage) => {
+    await revokeActiveToken(client, ticket);
+    await seedEntryToken(client, ticket, keyring, { damage });
+  };
+  const conditionsOf = async (ticket: QrTicket) =>
+    (await casesOf(admin, ticket)).map((found) => found.details);
+
+  for (const damage of [
+    "LOOKUP_DIGEST_MISMATCH",
+    "MALFORMED_ENVELOPE",
+    "AEAD_AUTHENTICATION_FAILED",
+  ] as const)
+    it(`TC-REL-REC-023-004 a rotation to another Token that cannot be restored (${damage}): recorded from the start, one Case with the condition of the new Token and one OPEN`, async () => {
+      const ticket = await damagedTicket("AEAD_AUTHENTICATION_FAILED");
+      const race = changingPoolStatement(pool, BEFORE_CASE_INSERT, async (call) => {
+        if (call === 1) await replace(admin, ticket, damage);
+      });
+      const lines: string[] = [];
+      const store = createOwnerTicketQrRepository(race.pool);
+      expectReview(await appFor(ticket, lines, store).get(ticket.ref));
+      expect(race.calls()).toBe(2);
+      expect(await conditionsOf(ticket)).toEqual([{ condition: damage }]);
+      expect(actionsOf(lines)).toEqual(["OPEN"]);
+      expect(await tokenCounts(admin, ticket)).toEqual({ active: 1, revoked: 1 });
+    });
+
+  it("TC-REL-REC-023-004 the same rotation while it holds the Ticket row: the INSERT waits for its COMMIT, then one Case with the condition of the new Token", async () => {
+    const ticket = await damagedTicket("AEAD_AUTHENTICATION_FAILED");
+    const lines: string[] = [];
+    await withHolder(async (holder) => {
+      await holder.query("BEGIN");
+      await lockTicket(holder, ticket);
+      await replace(holder, ticket, "MALFORMED_ENVELOPE");
+      const pending = appFor(ticket, lines).get(ticket.ref);
+      await untilBlockedAny(admin, 1);
+      await holder.query("COMMIT");
+      expectReview(await pending);
+    });
+    expect(await conditionsOf(ticket)).toEqual([{ condition: "MALFORMED_ENVELOPE" }]);
+    expect(actionsOf(lines)).toEqual(["OPEN"]);
+  });
+
+  it("TC-REL-REC-023-004 the same rotation when an unresolved Case exists: the Case is unchanged and observed once (DEDUPE)", async () => {
+    const ticket = await damagedTicket("AEAD_AUTHENTICATION_FAILED");
+    expectReview(await appFor(ticket).get(ticket.ref));
+    const cases = await casesOf(admin, ticket);
+    const race = changingPoolStatement(pool, BEFORE_CASE_INSERT, async (call) => {
+      if (call === 1) await replace(admin, ticket, "MALFORMED_ENVELOPE");
+    });
+    const lines: string[] = [];
+    expectReview(
+      await appFor(ticket, lines, createOwnerTicketQrRepository(race.pool)).get(ticket.ref),
+    );
+    expect(race.calls()).toBe(2);
+    expect(await casesOf(admin, ticket)).toEqual(cases);
+    expect(actionsOf(lines)).toEqual(["DEDUPE"]);
+  });
+
+  it("TC-REL-REC-023-004 a second rotation, to a readable Token, while the new Token is being recorded: 200 with that QR, no Case and no event", async () => {
+    const ticket = await damagedTicket();
+    let fresh = "";
+    const race = changingPoolStatement(pool, BEFORE_CASE_INSERT, async (call) => {
+      if (call === 1) await replace(admin, ticket, "MALFORMED_ENVELOPE");
+      else fresh = await rotate(admin, ticket);
+    });
+    const lines: string[] = [];
+    const store = createOwnerTicketQrRepository(race.pool);
+    expectNewQr(await appFor(ticket, lines, store).get(ticket.ref), fresh, lines);
+    expect(race.calls()).toBe(2);
+    expect(await casesOf(admin, ticket)).toEqual([]);
+  });
+
+  it("TC-REL-REC-023-004 a second rotation to a Token that cannot be restored either: 503 DATABASE_TEMPORARY_FAILURE, no Case and no lifecycle event; the next request records the current Token", async () => {
+    const ticket = await damagedTicket("AEAD_AUTHENTICATION_FAILED");
+    const race = changingPoolStatement(pool, BEFORE_CASE_INSERT, (call) =>
+      replace(admin, ticket, call === 1 ? "MALFORMED_ENVELOPE" : "LOOKUP_DIGEST_MISMATCH"),
+    );
+    const lines: string[] = [];
+    const store = createOwnerTicketQrRepository(race.pool);
+    const answer = await appFor(ticket, lines, store).get(ticket.ref);
+    expect([answer.status, answer.code]).toEqual([503, "DATABASE_TEMPORARY_FAILURE"]);
+    expect(answer.holdsPayload).toBe(false);
+    expect(race.calls()).toBe(2);
+    expect(await casesOf(admin, ticket)).toEqual([]);
+    expect(eventsOf(lines, LIFECYCLE)).toEqual([]);
+    expect(eventsOf(lines, FAIL_CLOSED)).toHaveLength(1);
+    expectReview(await appFor(ticket).get(ticket.ref));
+    expect(await conditionsOf(ticket)).toEqual([{ condition: "LOOKUP_DIGEST_MISMATCH" }]);
   });
 
   it("TC-REL-REC-023-004 a check-in that holds the Ticket row and makes it USED: the INSERT waits, then 409 STATE_CONFLICT and no Case", async () => {

@@ -59987,24 +59987,25 @@
         "API-TKT-003"
       ],
       "db_constraint_names": [],
-      "preconditions": "Real PG17; createOwnerTicketQrRepository on app_api_runtime over verified TLS; synthetic keyring and data (tests/harness/db/owner-ticket-qr-*.ts); createApp with the in-memory rate limit and a stub Principal source naming a real Business Profile; a rotation or a check-in written by the setup identity, placed by a trigger barrier at the Case INSERT or by a FOR UPDATE on the Ticket row",
+      "preconditions": "Real PG17; createOwnerTicketQrRepository on app_api_runtime over verified TLS; synthetic keyring and data (tests/harness/db/owner-ticket-qr-*.ts); createApp with the in-memory rate limit and a stub Principal source naming a real Business Profile; a rotation or a check-in written by the setup identity, placed by a trigger barrier at the Case INSERT, by a FOR UPDATE on the Ticket row or before the savepoint of the Case (tests/harness/db/statement-faults.ts)",
       "fixture_ids": [],
       "clock_instant": null,
       "concurrency_seed": null,
       "fault_points": [],
       "expected_http": [
         200,
-        409
+        409,
+        503
       ],
       "expected_domain_postconditions": [
-        "A rotation committed before the second read answers 200 with the new QR; one that starts after the INSERT waits and the request answers 409; a check-in that comes first answers 409 STATE_CONFLICT"
+        "A rotation committed before the second read answers 200 with the new QR; one that starts after the INSERT waits and the request answers 409; a check-in that comes first answers 409 STATE_CONFLICT; a rotation to another Token that cannot be restored is recorded from the start and answers 409, and a second one answers 503 DATABASE_TEMPORARY_FAILURE"
       ],
       "expected_db_postconditions": [
-        "No Case for a rotation or check-in that comes first, an existing Case unchanged; one Case when the INSERT comes first"
+        "No Case for a rotation or check-in that comes first, an existing Case unchanged; one Case when the INSERT comes first; one Case with the condition of the new Token when that one cannot be restored either, none after a second replacement"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [
-        "No lifecycle or fail-closed event when the new QR is answered; one OPEN when the Case is committed"
+        "No lifecycle or fail-closed event when the new QR is answered; one OPEN (DEDUPE for an existing Case) when the Case is committed"
       ],
       "sensitivity_class": "synthetic",
       "critical": true

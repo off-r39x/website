@@ -11,7 +11,8 @@
 //     UPDATE; the separate statement then sees the new State, and the INSERT is rolled back to its savepoint.
 //   - A rotation during the recording of a Case: the foreign key check of the Case INSERT takes the same FOR KEY SHARE and
 //     waits for the rotation's FOR UPDATE (REL-TQR-003); the separate statement then reads the new Token, and the INSERT is
-//     rolled back to its savepoint. A rotation that starts after the INSERT waits for the COMMIT of the Case.
+//     rolled back to its savepoint. A rotation that starts after the INSERT waits for the COMMIT of the Case. A new Token
+//     that cannot be restored either is recorded from the start, with its own condition, never with the replaced one's.
 //   - uq_qr_tokens_lookup_digest is not a conflict target: that 23505 is a defect and is thrown.
 // Nothing here changes a Ticket, or revokes or re-encrypts a Token. No reference, digest or material is logged.
 
@@ -137,6 +138,19 @@ function activeTokenOf(row: QrRow): EntryQrTokenRow | null {
   };
 }
 
+/** The row still holds the Token of an earlier read: neither rotated nor re-encrypted in between. */
+function holdsSameToken(earlier: QrRow, later: QrRow | undefined): boolean {
+  const a = activeTokenOf(earlier);
+  const b = later === undefined ? null : activeTokenOf(later);
+  return (
+    a !== null &&
+    b !== null &&
+    a.protectionKeyVersion === b.protectionKeyVersion &&
+    Buffer.compare(a.lookupDigest, b.lookupDigest) === 0 &&
+    Buffer.compare(a.protectedTokenMaterial, b.protectedTokenMaterial) === 0
+  );
+}
+
 /** The State or Check-in that stops the display (SPEC-110 §33, items 2 and 3); undefined for a displayable Ticket. */
 function stoppingStateOf(row: QrRow): TicketStateFound | undefined {
   return row.state === "VALID" && !row.checked_in
@@ -250,8 +264,9 @@ export function createOwnerTicketQrRepository(pool: Pool) {
 
     /**
      * REL-REC-023: reads the ACTIVE Token and the epoch again in one statement, opens the Case when `inspect` still names a
-     * condition, and reads the Token once more after the INSERT: a Token rotated in between leaves no Case. `inspect`
-     * returns undefined for a Token that needs no Case.
+     * condition, and reads the Token once more after the INSERT: a Token rotated in between leaves no Case. When the new
+     * Token cannot be restored either, everything is done once more for that Token; if that one is replaced by yet another
+     * Token that cannot be restored, the result is unavailable. `inspect` returns undefined for a Token that needs no Case.
      */
     async openQrTokenCorrelationCase(
       input: OwnerTicketQrInput & {
@@ -276,28 +291,36 @@ export function createOwnerTicketQrRepository(pool: Pool) {
       };
       return run(CASE_QUERY, async (client): Promise<QrTokenCorrelationReview> => {
         const params = [input.ticketRef, input.profileRef];
-        const row = (
-          await client.query<QrRow & { ticket_ref: string; epoch: number }>(CASE_STATEMENT, params)
-        ).rows[0];
-        if (row === undefined) return { kind: "not_found" };
-        const before = assess(row);
-        if (before.kind !== "unreadable") return before;
-        await client.query("SAVEPOINT entry_qr_case");
-        const opened = await openQrTokenCorrelationCase(client, {
-          entryTicketId: BigInt(row.ticket_id),
-          ticketRef: row.ticket_ref,
-          epoch: row.epoch,
-          condition: before.condition,
-        });
-        const after = assess((await client.query<QrRow>(READ_STATEMENT, params)).rows[0]);
-        if (after.kind !== "unreadable") {
+        for (let pass = 1; pass <= 2; pass++) {
+          const row = (
+            await client.query<QrRow & { ticket_ref: string; epoch: number }>(
+              CASE_STATEMENT,
+              params,
+            )
+          ).rows[0];
+          if (row === undefined) return { kind: "not_found" };
+          const before = assess(row);
+          if (before.kind !== "unreadable") return before;
+          await client.query("SAVEPOINT entry_qr_case");
+          const opened = await openQrTokenCorrelationCase(client, {
+            entryTicketId: BigInt(row.ticket_id),
+            ticketRef: row.ticket_ref,
+            epoch: row.epoch,
+            condition: before.condition,
+          });
+          const current = (await client.query<QrRow>(READ_STATEMENT, params)).rows[0];
+          const after = assess(current);
+          if (after.kind === "unreadable" && holdsSameToken(row, current)) {
+            // OBS-REC-005: a new Case is OPEN, or RECURRENCE from epoch 2 (REL-REC-013); a converged one is DEDUPE.
+            const action =
+              opened.status === "existing" ? "DEDUPE" : row.epoch >= 2 ? "RECURRENCE" : "OPEN";
+            return { kind: "review", caseRef: opened.caseRef, action };
+          }
+          // This also releases the FOR KEY SHARE of the INSERT, so the next pass reads and records from the start.
           await client.query("ROLLBACK TO SAVEPOINT entry_qr_case");
-          return after;
+          if (after.kind !== "unreadable") return after;
         }
-        // OBS-REC-005: a new Case is OPEN, or RECURRENCE from epoch 2 (REL-REC-013); a converged one is DEDUPE.
-        const action =
-          opened.status === "existing" ? "DEDUPE" : row.epoch >= 2 ? "RECURRENCE" : "OPEN";
-        return { kind: "review", caseRef: opened.caseRef, action };
+        return { kind: "unavailable" };
       });
     },
   };
