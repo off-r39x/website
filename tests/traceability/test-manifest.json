@@ -59762,10 +59762,11 @@
       ],
       "expected_http": [
         200,
+        409,
         503
       ],
       "expected_domain_postconditions": [
-        "The loser takes the winner's Token or issues its own after a rollback, with one issue() call; an INSERT that writes nothing is retried in one new transaction only; a lookup digest collision is an error"
+        "The loser takes the winner's Token or issues its own after a rollback, with one issue() call; an INSERT that writes nothing is retried in one new transaction only; a lookup digest collision is an error; a loser that reads the winner's Token beside a Check-in, a USED Ticket or a key version that is not allowed answers that state and no QR"
       ],
       "expected_db_postconditions": [
         "Exactly one ACTIVE row, or none when unavailable"

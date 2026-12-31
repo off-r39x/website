@@ -29,6 +29,7 @@ import {
   type QrTicket,
   seedEntryToken,
   seedQrTicket,
+  setTicketState,
   tokenCounts,
   tokenFingerprint,
 } from "../harness/db/owner-ticket-qr-fixtures.ts";
@@ -159,6 +160,60 @@ describe("TC-REL-TQR-001-001 a loser waits for the winner and then takes its Tok
           outcome === "COMMIT" ? held.hash : own.hashes[0],
         );
         expect(await tokenCounts(admin, ticket)).toEqual({ active: 1, revoked: 0 });
+      } finally {
+        await winner.query("ROLLBACK").catch(() => undefined);
+        await winner.end();
+      }
+    });
+
+  // The Token of the winner stays ACTIVE in every row (DB-TQR-004): having read one is not enough to answer it.
+  const afterTheWinner: [
+    string,
+    (winner: Client, ticket: QrTicket) => Promise<unknown>,
+    number,
+    string,
+  ][] = [
+    [
+      "a Check-in and USED",
+      async (winner, ticket) => {
+        await seedEntryToken(winner, ticket, keyring);
+        await seedEntryCheckin(winner, ticket.ref, { checkedInAt: await pastInstant(admin, 1) });
+        await setTicketState(winner, ticket, "USED");
+      },
+      409,
+      "STATE_CONFLICT",
+    ],
+    [
+      "a Check-in on the VALID Ticket",
+      async (winner, ticket) => {
+        await seedEntryToken(winner, ticket, keyring);
+        await seedEntryCheckin(winner, ticket.ref, { checkedInAt: await pastInstant(admin, 1) });
+      },
+      409,
+      "CONSISTENCY_REVIEW_REQUIRED",
+    ],
+    [
+      "a Token of a key version that is not allowed",
+      (winner, ticket) => seedEntryToken(winner, ticket, keyring, { storedKeyVersion: 9 }),
+      503,
+      "TEMPORARY_UNAVAILABLE",
+    ],
+  ];
+  for (const [label, write, status, code] of afterTheWinner)
+    it(`TC-REL-TQR-001-001 the winner's Token is committed with ${label}: the loser answers ${status} ${code} and no QR`, async () => {
+      const ticket = await seedQrTicket(admin, eventId);
+      const winner = await holderClient();
+      try {
+        await winner.query("BEGIN");
+        await write(winner, ticket);
+        const pending = appFor(ticket).get(ticket.ref);
+        await untilBlockedAny(admin, 1);
+        await winner.query("COMMIT");
+        const answer = await pending;
+        expect([answer.status, answer.code]).toEqual([status, code]);
+        expect(answer.holdsPayload).toBe(false);
+        expect(await tokenCounts(admin, ticket)).toEqual({ active: 1, revoked: 0 });
+        expect(await casesOf(admin, ticket)).toEqual([]);
       } finally {
         await winner.query("ROLLBACK").catch(() => undefined);
         await winner.end();
