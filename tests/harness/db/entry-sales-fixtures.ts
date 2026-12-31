@@ -365,14 +365,3 @@ export async function advisoryLocksHeldBy(admin: Client, pid: number): Promise<n
     ).rows[0].n,
   );
 }
-
-/** The `usename` backends of this database that are inside a pg_sleep (a delay trigger of entry-sales-audit-faults.ts). */
-export async function sleepingBackends(admin: Client, usename: string): Promise<number[]> {
-  return (
-    await admin.query(
-      `SELECT pid FROM pg_stat_activity
-        WHERE datname = current_database() AND usename = $1 AND wait_event = 'PgSleep' ORDER BY pid`,
-      [usename],
-    )
-  ).rows.map((row) => row.pid as number);
-}

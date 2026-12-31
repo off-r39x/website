@@ -8,7 +8,7 @@ import { Client, type Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as dbPackage from "../../packages/db/src/index.ts";
 import { salesDbApp } from "../harness/api/entry-sales-rig.ts";
-import { installInsertDelay } from "../harness/db/entry-sales-audit-faults.ts";
+import { installOfferingUpdateBarrier } from "../harness/db/entry-sales-audit-faults.ts";
 import {
   advisoryLocksHeldBy,
   advisoryWaitersOf,
@@ -17,7 +17,6 @@ import {
   runtimePool,
   salesAuditRows,
   seedAdministrator,
-  sleepingBackends,
   storedOffering,
   warmPool,
 } from "../harness/db/entry-sales-fixtures.ts";
@@ -179,32 +178,36 @@ describe("TC-API-ADM-ENT-SALES-003-046 a currency change committed before the se
 });
 
 describe("TC-API-ADM-ENT-SALES-003-047 the seed waits for the advisory lock a PATCH holds and then reads its currency (API-ADM-ENT-SALES-003, BR-SAL-009, DB-SEED-002 / 003, TST-SEED-003, TST-CON-001, UCR-030-002)", () => {
-  it("TC-API-ADM-ENT-SALES-003-047 while the PATCH to USD sleeps in its Offering UPDATE the seed of a JPY Goods waits for that advisory lock; the PATCH is 200 and the seed is then FAILED, with no Goods, Inventory or seed Audit Event", async () => {
+  it("TC-API-ADM-ENT-SALES-003-047 while the PATCH to USD is held at a barrier in its Offering UPDATE the seed of a JPY Goods waits for that advisory lock; the PATCH is 200 and the seed is then FAILED, with no Goods, Inventory or seed Audit Event", async () => {
     const actor = await seedAdministrator(admin);
     const marker = newMarker();
     const offering = await seedOneOffering(marker);
     const audits = await seedAudits();
     const pool = await warmedPool();
-    const delay = await installInsertDelay(admin, "app.entry_ticket_offerings", 2, "BEFORE UPDATE");
+    const barrier = await installOfferingUpdateBarrier(admin);
     const calls: Promise<unknown>[] = [];
     try {
+      await barrier.hold();
       const patch = respond(appOf(pool, actor).update(offering.ref, { currency: "USD" }));
       calls.push(patch);
-      await waitUntil(async () => (await sleepingBackends(admin, "app_api_runtime")).length === 1, {
+      // Both waits below end before the 5 s statement timeout of the held UPDATE, so a harness failure shows as such.
+      await waitUntil(async () => (await barrier.waiters()).length === 1, {
         intervalMs: 10,
-        timeoutMs: 5_000,
-        label: "the PATCH sleeping in its UPDATE",
+        timeoutMs: 3_000,
+        label: "the PATCH held at the barrier in its UPDATE",
       });
-      const [holderPid] = await sleepingBackends(admin, "app_api_runtime");
-      expect(await advisoryLocksHeldBy(admin, holderPid as number)).toBe(1);
+      const [patchPid] = await barrier.waiters();
+      // The seed advisory lock; the barrier's lock is only waited for, so it is not counted.
+      expect(await advisoryLocksHeldBy(admin, patchPid as number)).toBe(1);
 
       const seed = runSeed({ input: jpyGoodsInput(marker) });
       calls.push(seed);
       await waitUntil(
         async () =>
-          (await advisoryWaitersOf(admin, holderPid as number, "app_migrator")).length === 1,
-        { intervalMs: 10, timeoutMs: 5_000, label: "the seed waiting for the PATCH's lock" },
+          (await advisoryWaitersOf(admin, patchPid as number, "app_migrator")).length === 1,
+        { intervalMs: 10, timeoutMs: 3_000, label: "the seed waiting for the PATCH's lock" },
       );
+      await barrier.release();
 
       const result = await patch;
       expect(result.status).toBe(200);
@@ -216,9 +219,12 @@ describe("TC-API-ADM-ENT-SALES-003-047 the seed waits for the advisory lock a PA
       expect((await salesAuditRows(admin, [OPERATION_ID])).map((row) => row.audit_result)).toEqual([
         "COMMITTED",
       ]);
+      // One UPDATE came to the barrier: the PATCH was not retried, so it held the seed's lock all along.
+      expect(await barrier.reached()).toBe(1);
     } finally {
+      await barrier.release();
       await Promise.allSettled(calls);
-      await delay.remove();
+      await barrier.remove();
       await pool.end();
     }
   });

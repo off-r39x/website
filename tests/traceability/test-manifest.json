@@ -62005,16 +62005,16 @@
       "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; seedInitialData runs as app_migrator (tests/harness/db/initial-data.ts) on a database whose events are reset per case; written before the fix (PR-L2-6, plan v1.16)",
       "fixture_ids": [],
       "clock_instant": null,
-      "concurrency_seed": "the PATCH sleeps inside its Offering UPDATE (installInsertDelay) while it holds the seed advisory lock; the seed's wait is PostgreSQL's own (pg_stat_activity PgSleep, pg_locks); no random seed",
+      "concurrency_seed": "the PATCH is held inside its Offering UPDATE by a test barrier (an advisory lock the administrator holds, installOfferingUpdateBarrier) while it holds the seed advisory lock, and is let go only after pg_locks shows the seed waiting for it; no sleep, no random seed",
       "fault_points": ["seed_advisory_lock_held", "FP.DB.INSIDE_STATEMENT"],
       "expected_http": [200],
       "expected_domain_postconditions": [
         "TC-API-ADM-ENT-SALES-003-047 the seed waits for the advisory lock a PATCH holds and then reads its currency (API-ADM-ENT-SALES-003, BR-SAL-009, DB-SEED-002 / 003, TST-SEED-003, TST-CON-001, UCR-030-002)",
-        "TC-API-ADM-ENT-SALES-003-047 while the PATCH to USD sleeps in its Offering UPDATE the seed of a JPY Goods waits for that advisory lock; the PATCH is 200 and the seed is then FAILED, with no Goods, Inventory or seed Audit Event"
+        "TC-API-ADM-ENT-SALES-003-047 while the PATCH to USD is held at a barrier in its Offering UPDATE the seed of a JPY Goods waits for that advisory lock; the PATCH is 200 and the seed is then FAILED, with no Goods, Inventory or seed Audit Event"
       ],
       "expected_db_postconditions": [
         "TC-API-ADM-ENT-SALES-003-047 the seed waits for the advisory lock a PATCH holds and then reads its currency (API-ADM-ENT-SALES-003, BR-SAL-009, DB-SEED-002 / 003, TST-SEED-003, TST-CON-001, UCR-030-002)",
-        "TC-API-ADM-ENT-SALES-003-047 while the PATCH to USD sleeps in its Offering UPDATE the seed of a JPY Goods waits for that advisory lock; the PATCH is 200 and the seed is then FAILED, with no Goods, Inventory or seed Audit Event"
+        "TC-API-ADM-ENT-SALES-003-047 while the PATCH to USD is held at a barrier in its Offering UPDATE the seed of a JPY Goods waits for that advisory lock; the PATCH is 200 and the seed is then FAILED, with no Goods, Inventory or seed Audit Event"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],

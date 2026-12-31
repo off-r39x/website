@@ -155,3 +155,75 @@ export function hangingConnectPool(pool: Pool, hangOn: number) {
     connects: () => connects,
   };
 }
+
+export interface OfferingUpdateBarrier {
+  /** Takes the advisory lock: from now on an Offering UPDATE waits at the barrier. */
+  hold(): Promise<void>;
+  /** The backends of this database that wait at the barrier (pg_locks). */
+  waiters(): Promise<number[]>;
+  /** How many row UPDATEs of the Offering came to the barrier (kept across ROLLBACK): more than one means a retry. */
+  reached(): Promise<number>;
+  /** Lets the waiting UPDATEs go; only the first call after hold() does anything. */
+  release(): Promise<void>;
+  /** release(), then drops the trigger. DROP TRIGGER waits for the writer's transaction to end. */
+  remove(): Promise<void>;
+}
+
+/**
+ * Every row UPDATE of app.entry_ticket_offerings waits, before it is written, on an advisory lock the administrator holds: the
+ * writer stands there with its own locks until the test lets it go (SPEC-170 TST-CON-001, plan v1.17 D-18; the mechanism of
+ * installInsertBarrier of owner-ticket-qr-faults.ts). The function's lock_timeout is 20 s, so the transaction's 1 s does not cut
+ * the wait (a retry would drop the writer's locks); the 5 s statement timeout still applies, so release soon.
+ */
+export async function installOfferingUpdateBarrier(admin: Client): Promise<OfferingUpdateBarrier> {
+  const schema = `r39x_barrier_${randomBytes(6).toString("hex")}`;
+  const lockKey = randomBytes(4).readUInt32BE(0) & 0x7fffffff;
+  await admin.query(`CREATE SCHEMA ${schema};
+    CREATE SEQUENCE ${schema}.reached_seq;
+    CREATE FUNCTION ${schema}.barrier() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+      SET search_path = pg_catalog, pg_temp SET lock_timeout = '20s' AS $fn$
+    BEGIN
+      PERFORM nextval('${schema}.reached_seq');
+      PERFORM pg_advisory_xact_lock_shared(${lockKey}::bigint);
+      RETURN NEW;
+    END
+    $fn$;
+    CREATE TRIGGER ${schema} BEFORE UPDATE ON app.entry_ticket_offerings FOR EACH ROW EXECUTE FUNCTION ${schema}.barrier()`);
+  let held = false;
+  const release = async () => {
+    if (!held) return;
+    held = false;
+    await admin.query("SELECT pg_advisory_unlock($1::bigint)", [lockKey]);
+  };
+  return {
+    hold: async () => {
+      await admin.query("SELECT pg_advisory_lock($1::bigint)", [lockKey]);
+      held = true;
+    },
+    waiters: async () =>
+      (
+        await admin.query(
+          `SELECT pid FROM pg_locks
+            WHERE locktype = 'advisory' AND NOT granted AND classid = 0 AND objid = $1::oid
+              AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+            ORDER BY pid`,
+          [lockKey],
+        )
+      ).rows.map((row) => row.pid as number),
+    reached: async () =>
+      Number(
+        (
+          await admin.query(
+            `SELECT CASE WHEN is_called THEN last_value ELSE 0 END AS n FROM ${schema}.reached_seq`,
+          )
+        ).rows[0].n,
+      ),
+    release,
+    remove: async () => {
+      await release();
+      await admin.query(
+        `DROP TRIGGER IF EXISTS ${schema} ON app.entry_ticket_offerings; DROP SCHEMA ${schema} CASCADE`,
+      );
+    },
+  };
+}
