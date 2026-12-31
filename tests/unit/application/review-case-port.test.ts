@@ -829,3 +829,97 @@ describe("TC-REVIEW-PORT-006 the Order release counter Case input names the Orde
     }
   });
 });
+
+// PR-L1-5c (REL-REC-023, UCR-110-035): the Case of a Token that cannot be restored has its own input. The adapter builds
+// the dedupe key from the Ticket reference and the epoch (the caller supplies no key, DB-XFN-004), the only target is
+// entry_ticket_id and details is {"condition": ...} (REL-REC-008, REL-TQR-011). Read through the module namespace so that
+// this file type-checks before the export exists. The INSERT and the convergence are tested on a real PostgreSQL.
+const QR_CONDITIONS = [
+  "AEAD_AUTHENTICATION_FAILED",
+  "MALFORMED_ENVELOPE",
+  "LOOKUP_DIGEST_MISMATCH",
+] as const;
+const qrExport = (name: string): unknown => {
+  const value = (reviewCasePort as Record<string, unknown>)[name];
+  expect(value, `${name} is exported by review-case.ts`).toBeDefined();
+  return value;
+};
+const qrCaseInput = (overrides: Record<string, unknown> = {}) => ({
+  entryTicketId: 7n,
+  ticketRef: SYNTHETIC_UUID,
+  epoch: 1,
+  condition: "MALFORMED_ENVELOPE",
+  ...overrides,
+});
+const acceptsQr = (input: unknown): boolean =>
+  (qrExport("qrTokenCorrelationCaseInputSchema") as OrderReleaseSchema).safeParse(input).success;
+
+describe("TC-REVIEW-PORT-007 the QR Token correlation Case input names the Ticket, the epoch and the condition only [REL-REC-023, DB-XFN-004, REL-REC-008, REL-TQR-011]", () => {
+  it("exports the three REL-REC-023 conditions and accepts each with a Ticket and an epoch", () => {
+    expect([...(qrExport("QR_TOKEN_CORRELATION_CONDITIONS") as string[])]).toEqual([
+      ...QR_CONDITIONS,
+    ]);
+    for (const condition of QR_CONDITIONS)
+      expect(acceptsQr(qrCaseInput({ condition })), condition).toBe(true);
+    expect(acceptsQr(qrCaseInput({ epoch: Number.MAX_SAFE_INTEGER }))).toBe(true);
+  });
+
+  it("rejects another condition, a bad Ticket id or reference, a bad epoch and a missing item", () => {
+    for (const [label, overrides] of [
+      ["KEY_VERSION_NOT_ALLOWED", { condition: "KEY_VERSION_NOT_ALLOWED" }],
+      ["a lower-case condition", { condition: "malformed_envelope" }],
+      ["Ticket id zero", { entryTicketId: 0n }],
+      ["a number Ticket id", { entryTicketId: 7 }],
+      ["an upper-case reference", { ticketRef: UPPER_UUID }],
+      ["a reference that is not a UUID", { ticketRef: "x" }],
+      ["epoch zero", { epoch: 0 }],
+      ["a fraction", { epoch: 1.5 }],
+      ["a string epoch", { epoch: "1" }],
+      ["an unsafe epoch", { epoch: Number.MAX_SAFE_INTEGER + 1 }],
+    ] as const)
+      expect(acceptsQr(qrCaseInput(overrides)), label).toBe(false);
+    for (const key of ["entryTicketId", "ticketRef", "epoch", "condition"]) {
+      const rest: Record<string, unknown> = { ...qrCaseInput() };
+      delete rest[key];
+      expect(acceptsQr(rest), `without ${key}`).toBe(false);
+    }
+  });
+
+  it("rejects a caller key, a target, details, a key version, a digest and a payload", () => {
+    for (const key of [
+      "dedupeKey",
+      "reasonCode",
+      "targets",
+      "details",
+      "protectionKeyVersion",
+      "lookupDigest",
+      "protectedTokenMaterial",
+      "qrPayload",
+      "orderId",
+    ])
+      expect(acceptsQr(qrCaseInput({ [key]: "x" })), key).toBe(false);
+  });
+
+  it("keeps the generic opener closed to this reason: it throws before any query", async () => {
+    const queries: unknown[] = [];
+    const client = {
+      query: (...args: unknown[]) => {
+        queries.push(args);
+        throw new Error("must not be reached");
+      },
+    };
+    await expect(
+      openConsistencyReviewCase(
+        client as never,
+        {
+          reasonCode: "TQR_TOKEN_CORRELATION_INCONSISTENT",
+          targets: { entryTicketId: 7n },
+          details: {},
+        } as never,
+      ),
+    ).rejects.toThrow(
+      "Consistency review dedupe key is not specified for this reason (UCR-150-004)",
+    );
+    expect(queries).toEqual([]);
+  });
+});

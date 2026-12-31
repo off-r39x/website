@@ -323,7 +323,9 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
   // entryTicketListResponseSchema, entryTicketDetailResponseSchema and ticketRefParamSchema (ninety-three) and the two
   // Entry Ticket reads to AppType. These expectations changed by the specification (仕様による変更), not by the
   // implementation.
-  it("exports exactly the ninety-three runtime values", async () => {
+  // PR-L1-5c: API-TKT-003 (SPEC-110 §33, UCR-110-035) adds entryTicketQrResponseSchema (ninety-four), the `qr` entry of
+  // createSelfEntryTicketsRpc and the QR read to AppType. These expectations changed by the specification.
+  it("exports exactly the ninety-four runtime values", async () => {
     const surface = await import("@off-r39x/api-contract");
     expect(Object.keys(surface).sort()).toEqual([
       "adminAnnouncementCreateRequestSchema",
@@ -367,6 +369,7 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "entryTicketDetailResponseSchema",
       "entryTicketListQuerySchema",
       "entryTicketListResponseSchema",
+      "entryTicketQrResponseSchema",
       "errorRetryable",
       "errorSchema",
       "errorStatuses",
@@ -567,6 +570,8 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
     // PR-L1-5b: API-TKT-001 and API-TKT-002 are part of AppType.
     expectTypeOf(client.api.v1.self["entry-tickets"].$get).toBeFunction();
     expectTypeOf(client.api.v1.self["entry-tickets"][":ticket_ref"].$get).toBeFunction();
+    // PR-L1-5c: API-TKT-003 is part of AppType.
+    expectTypeOf(client.api.v1.self["entry-tickets"][":ticket_ref"].qr.$get).toBeFunction();
   });
 
   it("createAdminSponsorLogosRpc registers POST on the collection, PATCH on a Logo and POST on its publication beside the two GETs, and no DELETE or PUT (API-ADM-CNT-019, API-ADM-CNT-020, API-ADM-CNT-021, DEV-API-002)", async () => {
@@ -590,17 +595,19 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
     ]);
   });
 
-  it("createSelfEntryTicketsRpc registers only GET on the Entry Ticket collection and item (API-TKT-001, API-TKT-002, DEV-API-002)", async () => {
+  it("createSelfEntryTicketsRpc registers only GET on the Entry Ticket collection, item and QR (API-TKT-001, API-TKT-002, API-TKT-003, DEV-API-002)", async () => {
     const surface = await import("@off-r39x/api-contract");
     const pass = async (_c: unknown, next: () => Promise<void>) => next();
     const app = surface.createSelfEntryTicketsRpc({
       requestId: () => REQUEST_ID,
       list: { guard: pass, query: pass, load: async () => ({}) as never },
       detail: { guard: pass, load: async () => ({}) as never },
+      qr: { guard: pass, admission: pass, load: async () => ({}) as never },
     });
     expect([...new Set(app.routes.map(({ method, path }) => `${method} ${path}`))].sort()).toEqual([
       "GET /api/v1/self/entry-tickets",
       "GET /api/v1/self/entry-tickets/:ticket_ref",
+      "GET /api/v1/self/entry-tickets/:ticket_ref/qr",
     ]);
   });
 

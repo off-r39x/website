@@ -1572,7 +1572,8 @@ describe("TC-DB-FK-002-007 the cross-functional foreign keys restrict deletes an
 // anybody, nothing for the other roles and PUBLIC, notification_requests open to app_api_runtime only through the three
 // 0013 SELECT columns and the confirmation grants (TC-SEC-DB-001-017: INSERT of six columns, never
 // source_reservation_id, and SELECT of four more columns; no UPDATE) and closed to every other runtime role, and the
-// column ACL of the two tables is exactly the twelve Case entries of 0012, 0014 and the confirmation review grants and the
+// column ACL of the two tables is exactly the fourteen Case entries of 0012, 0014, the confirmation review grants and the Entry
+// QR display grants (PR-L1-5c) and the
 // thirteen notification_requests entries of 0013 and the confirmation grants (hand-written below) plus, since PR-L1-3d
 // (0021), the ten Case column entries of app_reconciliation_runtime (SELECT 5, INSERT 5; the single hand-written source
 // is tests/harness/db/reconciliation-runtime-grants.ts, RECON_CASE_*, checked on its own by TC-SEC-DB-001-018).
@@ -1584,6 +1585,9 @@ const API_CASE_COLUMN_ACL = [
   "consistency_review_cases.dedupe_key:app_api_runtime:INSERT:false",
   "consistency_review_cases.dedupe_key:app_api_runtime:SELECT:false",
   "consistency_review_cases.details:app_api_runtime:INSERT:false",
+  // PR-L1-5c (the Entry QR display grants, API-TKT-003, REL-REC-023): the Case of an unreadable QR Token names the Ticket.
+  "consistency_review_cases.entry_ticket_id:app_api_runtime:INSERT:false",
+  "consistency_review_cases.entry_ticket_id:app_api_runtime:SELECT:false",
   "consistency_review_cases.order_id:app_api_runtime:INSERT:false",
   "consistency_review_cases.order_id:app_api_runtime:SELECT:false",
   // PR-L1-4b (the confirmation review grants, TC-SEC-DB-001-019): the Case of an unconfirmable payment names the Binding.
@@ -1653,7 +1657,7 @@ describe("TC-SEC-DB-001-007 no runtime role has a table-level privilege on the t
     }
   });
 
-  it("TC-SEC-DB-001-007 the table ACLs name only app_migrator, the only column ACL is the twelve entries of 0012, 0014 and the confirmation review grants on the Case table, the three 0013 SELECT entries and the ten confirmation entries (six INSERT, four SELECT) on notification_requests, all of app_api_runtime, plus the ten 0021 entries of app_reconciliation_runtime on the Case table, and no role may use the two identity sequences", async () => {
+  it("TC-SEC-DB-001-007 the table ACLs name only app_migrator, the only column ACL is the fourteen entries of 0012, 0014, the confirmation review grants and the Entry QR display grants on the Case table, the three 0013 SELECT entries and the ten confirmation entries (six INSERT, four SELECT) on notification_requests, all of app_api_runtime, plus the ten 0021 entries of app_reconciliation_runtime on the Case table, and no role may use the two identity sequences", async () => {
     const withAcl = (
       await admin.query(
         `SELECT c.relname || '.' || a.attname || ':' ||

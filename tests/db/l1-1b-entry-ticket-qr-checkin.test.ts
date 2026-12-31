@@ -34,6 +34,10 @@ import {
   liveUngrantedSelectColumns,
   ORDER_API_SELECT_COLUMNS,
 } from "../harness/db/order-runtime-grants.ts";
+import {
+  expectedOwnerTicketQrColumnAclEntries,
+  ownerTicketQrColumns,
+} from "../harness/db/owner-ticket-qr-runtime-grants.ts";
 import { ownerTicketColumns } from "../harness/db/owner-ticket-runtime-grants.ts";
 import { columnAclEntries } from "../harness/db/purchase-runtime-grants.ts";
 
@@ -1671,7 +1675,7 @@ describe("TC-DB-FK-002-006 the Entry Ticket / QR / Check-in foreign keys restric
 
 // ---- TC-SEC-DB-001-006 --------------------------------------------------------------------------
 
-describe("TC-SEC-DB-001-006 no runtime role has any table-level privilege on the three Entry Ticket / QR / Check-in tables, and only app_api_runtime has column privileges: eight SELECT columns (0013 and the owner Ticket read) and the six confirmation INSERT columns of entry_tickets, and two SELECT columns of entry_checkins (plan U-5, PR-L1-2e-0, PR-L1-4b-0, PR-L1-5b, real PostgreSQL 17)", () => {
+describe("TC-SEC-DB-001-006 no runtime role has any table-level privilege on the three Entry Ticket / QR / Check-in tables, and only app_api_runtime has column privileges: eight SELECT columns (0013 and the owner Ticket read) and the six confirmation INSERT columns of entry_tickets, two SELECT columns of entry_checkins, and five SELECT and seven INSERT columns of qr_tokens (plan U-5, PR-L1-2e-0, PR-L1-4b-0, PR-L1-5b, PR-L1-5c, real PostgreSQL 17)", () => {
   const PRIVILEGES = [
     "SELECT",
     "INSERT",
@@ -1708,14 +1712,19 @@ describe("TC-SEC-DB-001-006 no runtime role has any table-level privilege on the
     }
   });
 
-  it("TC-SEC-DB-001-006 the table ACLs name only app_migrator, the only column ACL is the 0013 and owner-Ticket SELECT entries and the six confirmation INSERT entries of app_api_runtime (entry_tickets and entry_checkins), and no role may use the three identity sequences", async () => {
+  it("TC-SEC-DB-001-006 the table ACLs name only app_migrator, the only column ACL is the 0013 and owner-Ticket SELECT entries, the six confirmation INSERT entries and the Entry QR display entries of app_api_runtime (entry_tickets, entry_checkins and qr_tokens), and no role may use the three identity sequences", async () => {
     // PR-L1-2e-0 (0013) opens four entry_tickets columns for SELECT (Entitlements) and the confirmation grants (PR-L1-4b-0,
     // TC-SEC-DB-001-017) six for INSERT (the issuance of the confirmation transaction); nothing else has a column ACL.
     // This file runs on the whole migration set, so both are expected.
     // PR-L1-5b (the owner Entry Ticket reads, API-TKT-001 / 002, UCR-110-034): a change by the specification, four more
     // entry_tickets SELECT columns and two entry_checkins SELECT columns.
+    // PR-L1-5c (the Entry QR display, API-TKT-003, UCR-110-035): a change by the specification, five SELECT and seven
+    // INSERT columns of qr_tokens.
     expect(await columnAclEntries(admin, ENTRY_TICKET_QR_TABLES)).toEqual(
-      expectedOrderColumnAcl(ENTRY_TICKET_QR_TABLES, true, true, true),
+      [
+        ...expectedOrderColumnAcl(ENTRY_TICKET_QR_TABLES, true, true, true),
+        ...expectedOwnerTicketQrColumnAclEntries(ENTRY_TICKET_QR_TABLES),
+      ].sort(),
     );
     for (const table of ENTRY_TICKET_QR_TABLES) {
       const grantees = (
@@ -1740,7 +1749,7 @@ describe("TC-SEC-DB-001-006 no runtime role has any table-level privilege on the
         ).toBe(false);
   });
 
-  it("TC-SEC-DB-001-006 the three runtime pools are refused SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE on all three tables with 42501, except that app_api_runtime reads its granted entry_tickets and entry_checkins columns (SELECT * and every ungranted column of those two stay 42501) and inserts its six confirmation columns (an INSERT that adds valid_from stays 42501)", async () => {
+  it("TC-SEC-DB-001-006 the three runtime pools are refused SELECT 1, INSERT, UPDATE, DELETE and TRUNCATE on all three tables with 42501, except that app_api_runtime reads its granted entry_tickets and entry_checkins columns (SELECT * and every ungranted column of those two stay 42501) and inserts its six confirmation columns (an INSERT that adds valid_from stays 42501), and reads and inserts its granted qr_tokens columns (SELECT *, every ungranted column and an INSERT that adds karaoke_ticket_id stay 42501)", async () => {
     const ungrantedSelect = await liveUngrantedSelectColumns(admin, true, true);
     for (const [role] of RUNTIME_SERVICES) {
       const pool = poolOf(role);
@@ -1754,8 +1763,13 @@ describe("TC-SEC-DB-001-006 no runtime role has any table-level privilege on the
             ? [
                 ...(ORDER_API_SELECT_COLUMNS[golden.table] ?? []),
                 ...ownerTicketColumns(golden.table),
+                ...ownerTicketQrColumns(golden.table, "SELECT"),
               ]
             : [];
+        // The ungranted columns of qr_tokens are the golden's columns without the five the Entry QR display reads.
+        const ungranted =
+          ungrantedSelect[golden.table] ??
+          golden.columns.map((c) => c[0] as string).filter((name) => !granted.includes(name));
         if (granted.length > 0)
           await expect(
             pool.query(`SELECT ${granted.join(", ")} FROM app.${golden.table}`),
@@ -1764,11 +1778,17 @@ describe("TC-SEC-DB-001-006 no runtime role has any table-level privilege on the
         // The confirmation grants open six entry_tickets columns for INSERT to app_api_runtime: there INSERT DEFAULT
         // VALUES passes the "any column" check (23502), so the granted columns plus valid_from (plan Q5: never inserted)
         // are the refusal instead, and the granted columns alone reach NOT NULL.
+        const qrInsert = ownerTicketQrColumns(golden.table, "INSERT");
         const insert =
-          role === "app_api_runtime" ? (CONFIRMATION_INSERT_COLUMNS[golden.table] ?? []) : [];
-        const probe = CONFIRMATION_UNGRANTED_INSERT_PROBE[golden.table];
+          role === "app_api_runtime" ? (CONFIRMATION_INSERT_COLUMNS[golden.table] ?? qrInsert) : [];
+        const probe =
+          qrInsert.length > 0
+            ? "karaoke_ticket_id"
+            : CONFIRMATION_UNGRANTED_INSERT_PROBE[golden.table];
         if (insert.length > 0) {
-          expect(probe, `${golden.table}: INSERT probe`).toBe("valid_from");
+          expect(probe, `${golden.table}: INSERT probe`).toBe(
+            golden.table === "qr_tokens" ? "karaoke_ticket_id" : "valid_from",
+          );
           await expect(
             pool.query(
               `INSERT INTO app.${golden.table} (${insert.join(", ")}) VALUES (${insert.map(() => "NULL").join(", ")})`,
@@ -1780,9 +1800,7 @@ describe("TC-SEC-DB-001-006 no runtime role has any table-level privilege on the
           ...(granted.length > 0
             ? [
                 `SELECT * FROM app.${golden.table}`,
-                ...(ungrantedSelect[golden.table] ?? []).map(
-                  (name) => `SELECT "${name}" FROM app.${golden.table}`,
-                ),
+                ...ungranted.map((name) => `SELECT "${name}" FROM app.${golden.table}`),
               ]
             : [`SELECT 1 FROM app.${golden.table}`]),
           insert.length > 0
