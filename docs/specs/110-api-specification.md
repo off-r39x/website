@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-110
 title: API Specification
-version: 2.44.0
+version: 2.45.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -1188,11 +1188,11 @@ Trace: `PAY-BRW-*`, `UF-XFN-001,003`, `PG-XFN-001`, `PG-MYP-003〜004`.
 
    8秒は `SPEC-150` §9 のStripe Webhook handler hard deadlineである。1行を更新したrequestだけが処理を引き継ぎ、同じEvent / Business Causeとして手順11以降を行う。0行のrequest（最後の更新から8秒を過ぎていない、または並行する引き継ぎに負けた）は業務処理をせず `503 TEMPORARY_UNAVAILABLE`（retryable）とし、Receiptを変えない。引き継ぎは `processing_state` を変えない。引き継ぎにはReceiptの `updated_at` の読取りと条件付き更新が要る（`app_api_runtime` の権限は `SPEC-180` §22.2 の「Business APIに必要なSELECT / INSERT / UPDATE」に当たる）。引き継ぎはBusiness Cause単位の冪等性（`SPEC-070` `PAY-WHK-009`、`PAY-IDM-004`、§32.1）を置き換えない。
 10. `FAILED_RETRYABLE`は同Event / Business Causeとしてreprocess。
-11. Payment BindingをStripe Session ID等のserver-side relationから解決。
-12. metadata/client referenceはcross-checkのみ。
+11. Payment BindingをStripe Session ID等のserver-side relationから解決。解決できない場合は `SPEC-150` `REL-WHK-010`（Stripeを照会せず、Caseを作らず、`checkout.session.completed` はReceipt `REVIEW_REQUIRED`、`checkout.session.expired` は `IGNORED`）とする。
+12. metadata/client referenceはcross-checkのみ。`checkout.session.completed` の照合は、手順13で取り直したSessionの `client_reference_id`・`metadata.order_ref`・`metadata.checkout_attempt_ref` で行い、不一致（値がない場合を含む）は `SPEC-150` `REL-PAY-018` の `SESSION_CORRELATION_MISMATCH` とする。
 13. current Stripe authorityをserver-to-serverで必要に応じ再取得し、event orderingを信用しない。支払成功のEventでは、Checkout SessionのPaymentIntentと、その `latest_charge` のChargeも取得する（Sessionの取得で `payment_intent.latest_charge` を展開する。`SPEC-070` `PAY-CFM-015`、`UCR-070-004`）。
-14. amount/currency/payment timeを検証（environmentは手順5で確認済み）。`SPEC-070` §19 の11（同じPaymentが別のOrderに使われていない）と12（Allocation / Hold / Domain precondition）は、ここでは確かめず、確定を止めない。手順15のtransactionがlockの後に確かめる（`SPEC-070` `PAY-WHK-017`、`SPEC-150` `REL-PAY-017`）。
-15. PurposeごとのBusiness Confirmation transactionを実行。手順13で得たPaymentIntentのID、`latest_charge` のChargeのID・作成時刻・Receipt URLを渡し（PaymentIntentとChargeの `status` がともに `succeeded` でなければ確定へ進まない。`SPEC-070` `PAY-CFM-015`）、transactionはOrder `CONFIRMED` と同じtransactionでPayment Bindingに記録する（`SPEC-100` `DB-PAY-008`）。transactionはlockの後に前提（`SPEC-150` `REL-PAY-017`）を確かめ、成り立たなければ確定せず、Order・Case・Receiptを同条に従って記録する（Receiptは `REVIEW_REQUIRED`）。
+14. amount/currency/payment timeを検証（environmentは手順5で確認済み）。`SPEC-070` §19 の11（同じPaymentが別のOrderに使われていない）と12（Allocation / Hold / Domain precondition）と、4のうちOrderのPurposeは、ここでは確かめず、確定を止めない。手順15のtransactionがlockの後に確かめる（`SPEC-070` `PAY-WHK-017`、`SPEC-150` `REL-PAY-017`）。`mode`・金額・通貨の不一致とPayment Bindingの非activeは `SPEC-150` `REL-PAY-018` の表の `condition` とし、手順15を呼ばずにReview記録のtransactionで記録する。表の判定は手順15のPaymentIntent・Chargeの確認（`SPEC-070` `PAY-CFM-015` の一時失敗）より先に行い、両方が成り立つ場合も表に従う。取り直したSessionが `complete`・`paid` でなければ確定へ進まず、Receiptを `FAILED_RETRYABLE` にする。
+15. PurposeごとのBusiness Confirmation transactionを実行。手順13で得たPaymentIntentのID、`latest_charge` のChargeのID・作成時刻・Receipt URLを渡し（PaymentIntentとChargeの `status` がともに `succeeded` でなければ確定へ進まない。`SPEC-070` `PAY-CFM-015`）、transactionはOrder `CONFIRMED` と同じtransactionでPayment Bindingに記録する（`SPEC-100` `DB-PAY-008`）。transactionはlockの後に前提（`SPEC-150` `REL-PAY-017`）を確かめ、成り立たなければ確定せず、Order・Case・Receiptを同条に従って記録する（Receiptは `REVIEW_REQUIRED`）。transactionがlockの後に非activeのPayment Bindingを読んで何も変えずに戻った場合は、OrderのStateによらずReceiptを `FAILED_RETRYABLE` にする（`SPEC-150` `REL-PAY-017`・`REL-PAY-018` の3）。そうでなく、lockの後にOrder `PREPARED` または終端のStateを読んで何も変えずに戻った場合は、同じEventの処理で `SPEC-150` `REL-PAY-018` のReview記録のtransactionを行う（Receiptは `REVIEW_REQUIRED`）。`checkout.session.expired` は手順15の確定を行わず、`SPEC-070` §20 と `SPEC-150` `REL-PAY-019` に従う。
 16. Receipt processing resultをDomain transactionと矛盾しない形で確定する。確定（`PROCESSED`・`IGNORED`・`FAILED_RETRYABLE`・`REVIEW_REQUIRED` への更新。`SPEC-150` `REL-WHK-004` の一時失敗による保存と、§9 のhard deadlineを過ぎた後の保存を含む）は、そのrequestが手順6でReceiptを作ったとき、手順9で引き継いだとき、または手順10で読んだときの `processing_state` と `updated_at` をともに条件とする条件付き更新で行う。結果の他の列も同じ文で更新する。
 
    ```sql
@@ -1240,7 +1240,7 @@ Trace: `PAY-BRW-*`, `UF-XFN-001,003`, `PG-XFN-001`, `PG-MYP-003〜004`.
 
 `REVIEW_REQUIRED`でProvider retryを無限に誘発しない。内部Consistency Reviewを永続化し運用へ接続する。
 
-Trace: `PAY-WHK-*`, `PAY-CFM-*`, `DB-PAY-005`, `DB-PAY-008`, `REL-PAY-017`, `app.webhook_receipts`, `INV-010-02,07,10`, `SEC-PAY-007`, `SEC-PAY-011`, `SEC-PAY-012`.
+Trace: `PAY-WHK-*`, `PAY-CFM-*`, `DB-PAY-005`, `DB-PAY-008`, `REL-PAY-017`, `REL-PAY-018`, `REL-PAY-019`, `REL-WHK-010`, `REL-REC-022`, `app.webhook_receipts`, `INV-010-02,07,10`, `SEC-PAY-007`, `SEC-PAY-011`, `SEC-PAY-012`.
 
 ---
 
@@ -2892,6 +2892,7 @@ resolveConsistencyReviewCase()
 75. `API-PUR-CART-001` は、transaction Aでlock後に読めたItemのうち、販売条件の判定で `NOT_PUBLIC_OR_NOT_FOUND`（`API-PUR-ELG-001`）に当たらないItemの属するEventが2つ以上あれば（非公開と不存在の参照は比べず、応答で区別しない）、他のItemの販売条件・`currency`・§28 の名称と金額の上限の判定より先に、Order・Allocation・replay記録を残さずに `422 DOMAIN_RULE_VIOLATION`（`details: null`）とし、Eventごとに別のOrderへ分けない（`SPEC-030` `BR-ORD-021`、`UCR-030-007`）。`API-ADM-CNT-002` は、CR・LFを含む `name` を `400 VALIDATION_FAILED` で拒否し、どのfieldも変更しない（`SPEC-030` `BR-EVT-006`、`UCR-030-008`）。
 76. canonical JSON Operationは、UTF-8として正しくないbyte列（不正な先頭byte、途中で切れた多byte文字、overlong表現、surrogateのUTF-8表現を含む）を含むbodyを、U+FFFDへ置き換えて受け付けず `400 MALFORMED_REQUEST` とし、Domain state・Transport Idempotencyの記録・Auditを変えない。先頭のBOM 1つは読み飛ばし、正しい多byte文字（U+FFFDそのものを含む）は受け付ける（§13.1、`UCR-110-033`）。
 77. `API-TKT-001`・`002` は §33 の形で返し、検証済みPrincipalのBusiness ProfileがOwnerで、Orderが `CONFIRMED` のEntry Ticketだけを対象とする（Owner条件とOrder Stateの条件は同じqueryに含める）。一覧はTicket Stateを問わず全件を `issued_at DESC, public_ref DESC` で返し、`limit` と `cursor` 以外のqueryを `400` とし、cursorを本人のBusiness Profileに結び付け、別のProfileのcursorを `400 VALIDATION_FAILED` とする。詳細は、存在しない・他人の・Orderが `CONFIRMED` でないTicketを同じ `404 RESOURCE_NOT_FOUND` とし、query parameterを読まず、Check-inの行があれば `check_in` に `checked_in_at` を、なければ `null` を返す。Ticket StateとCheck-inが食い違っていても保存値を返し、`500` にせず、Caseを作らず、Stateを変えない（受付可否の表示は、`state` が `VALID` で `check_in` が `null` の場合だけ使用可能とする。`SPEC-050` §18.6）。時刻由来のexpirationは評価しない。`state` は保存値をそのまま返して時刻から導かず、`offering.name` は購入時の `item_name_snapshot` とする。issuance ordinalとそれから導ける番号、Internal ID、Owner・Staff・Role Assignmentの識別子、`valid_from`・`valid_until`、QR payload・token、Stripe ID、Eventの情報を返さない。DB障害は一覧を空の一覧に、詳細を `404` に変えず、`503 DATABASE_TEMPORARY_FAILURE` とする（§50、§51。`UCR-110-034`）。
+78. `API-WHK-001` は、Payment Bindingへ解決できないSessionの `checkout.session.completed`・`checkout.session.expired` をStripeを照会せずCaseを作らずに、`completed` はReceipt `REVIEW_REQUIRED`（200）、`expired` は `IGNORED`（200）とし、`completed` で取り直したSessionが `complete`・`paid` でなければ `FAILED_RETRYABLE`（500）、Payment Bindingの非activeと `mode`・金額・通貨・correlationの不一致、Order `PREPARED`、未支払側の終端のOrderでは確定せず、Case（`SPEC-150` `REL-REC-021`・`REL-REC-022`）とReceipt `REVIEW_REQUIRED`（200）を同じtransactionでcommitする。`checkout.session.expired` は `SPEC-150` `REL-PAY-019` のとおり `PROCESSED`・`REVIEW_REQUIRED`・`IGNORED`・`FAILED_RETRYABLE` とする（`UCR-150-012`）。
 
 ---
 
@@ -3528,3 +3529,7 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 ### UCR-150-011 — INCORPORATED（SPEC-150起票）
 
 - **Status:** `INCORPORATED`（本改訂 v2.35.0）。§32 手順15と §32.1 に、確定のtransactionの前提の確認と、成り立たない場合のOrder・Case・Receipt（`REVIEW_REQUIRED`）の記録を参照として加えた。`API-ADM-REC-004` と §61 Acceptance 71 に、前提が成り立たない場合はCaseをcommitしてから既存の `409 CONSISTENCY_REVIEW_REQUIRED` を返し、Transport Idempotencyの記録を書かないことを加えた（`SPEC-150` `REL-REC-018` の `API-ORD-002` と同じ扱い）。Pull Request #173 のレビューを受けて、Orderの変更は業務更新であり §18.1 `API-IDM-004` と食い違うため、記録は成功の場合と同じ位置でINSERTし、同じcommitで確定する形に改めた。同じレビューを受けて、§32 手順14に、`SPEC-070` §19 の11・12を手順14では確かめず手順15のtransactionが確かめることを加えた（`SPEC-070` `PAY-WHK-017`）。新しいOperation・error code・Stateは加えない。要求・理由・検討した別案は `SPEC-150` §67 `UCR-150-011` に記録した。
+
+### UCR-150-012 — INCORPORATED（SPEC-150起票）
+
+- **Status:** `INCORPORATED`（本改訂 v2.45.0）。§32 手順11・12・14・15に、Payment Bindingへ解決できないSession（`SPEC-150` `REL-WHK-010`）、transactionの前の不一致とBindingの非active・Sessionの未完了（`REL-PAY-018`）、確定のtransactionが `PREPARED`・終端で戻った場合のReview記録のtransaction（`REL-PAY-018`）、`checkout.session.expired` の扱い（`REL-PAY-019`）を参照として加え、§61 Acceptance 78 を足した。§32.2 の表、§48.3.8 のallowlist、error code、Operationは変えない。要求・理由・検討した別案は `SPEC-150` §67 `UCR-150-012` に記録した。
