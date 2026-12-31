@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { ROUTES } from "../../apps/api/src/api/routes.ts";
+import * as initialDataInput from "../../packages/db/src/initial-data/input.ts";
 import { parseInitialDataInput } from "../../packages/db/src/initial-data/input.ts";
 import {
   classifySeedFailure,
@@ -16,6 +17,7 @@ import {
   type InitialDataInput,
   newMarker,
   sensitiveValues,
+  withSalesCurrency,
 } from "../harness/db/initial-data.ts";
 import { lineBreakNames, singleLineNames } from "../harness/event-name-cases.ts";
 
@@ -905,5 +907,102 @@ describe("TC-TST-SEED-003-032 an Event name with CR or LF rejects the whole inpu
   it("TC-TST-SEED-003-032 an empty Event name is still rejected (ck_events_name), as before", () => {
     const input = buildInitialDataInput({ event: { name: "" } });
     expect(parseInitialDataInput(JSON.stringify(input))).toEqual(INVALID);
+  });
+});
+
+// PR-L2-6 plan v1.16 D-16 (TC-TST-SEED-003-034, G1; SPEC-100 DB-SEED-003 (a)(b), SPEC-030 BR-SAL-009, SPEC-180 INF-SEED-005,
+// UCR-030-002): (a) the Offerings, Goods and Karaoke Sales Configuration of the input have one currency (a deferred `null` is
+// left out); (b) is judged by a pure helper against the currencies the Event already has. Written before the implementation:
+// until the command checks (a), a mixed input is accepted, and the two helpers do not exist. They are read through the
+// namespace import so that this file type-checks before they do.
+const salesCurrency = initialDataInput as unknown as {
+  salesCurrencyOf(input: unknown): string;
+  matchesExistingSalesCurrency(currency: string, existing: readonly string[]): boolean;
+};
+
+describe("TC-TST-SEED-003-034 the sales settings of one input have one currency, and a currency matches the existing ones only when they are none or that one (DB-SEED-003, BR-SAL-009, UCR-030-002)", () => {
+  const complete = () => buildCompleteInitialDataInput({ goodsCount: 2 });
+  const mixed: [string, () => InitialDataInput][] = [
+    [
+      "(1) two Offerings in JPY and USD",
+      () => buildInitialDataInput({ offering: (index) => ({ currency: ["JPY", "USD"][index] }) }),
+    ],
+    [
+      "(2) Offerings in JPY and Goods in USD",
+      () => withSalesCurrency(complete(), { goods: "USD" }),
+    ],
+    [
+      "(3) Offerings in JPY and the Karaoke Sales Configuration in USD",
+      () => withSalesCurrency(complete(), { karaoke: "USD" }),
+    ],
+    [
+      "(4) two Goods in JPY and USD (the Offerings in JPY)",
+      () => {
+        const input = complete();
+        (input.goods?.[1] as Record<string, unknown>).currency = "USD";
+        return input;
+      },
+    ],
+    [
+      "(5) goods: null, Offerings in JPY and the Karaoke Sales Configuration in USD",
+      () => withSalesCurrency({ ...complete(), goods: null }, { karaoke: "USD" }),
+    ],
+  ];
+  for (const [label, build] of mixed) {
+    it(`TC-TST-SEED-003-034 ${label} is rejected with INITIAL_DATA_INPUT_INVALID only; neither a currency nor a name reaches the result`, () => {
+      const input = build();
+      expectRejected(JSON.stringify(input), INVALID, [...sensitiveValues(input), "JPY", "USD"]);
+    });
+  }
+
+  const single: [string, string, () => InitialDataInput][] = [
+    ["(6) the complete input in JPY", "JPY", complete],
+    [
+      "(7) the complete input in USD",
+      "USD",
+      () => withSalesCurrency(complete(), { offerings: "USD", goods: "USD", karaoke: "USD" }),
+    ],
+    [
+      "(8) Offerings in USD with goods: null and karaoke: null",
+      "USD",
+      () => withSalesCurrency(buildInitialDataInput(), { offerings: "USD" }),
+    ],
+  ];
+  for (const [label, currency, build] of single) {
+    it(`TC-TST-SEED-003-034 ${label} is accepted and every currency is returned unchanged`, () => {
+      const result = parseInitialDataInput(JSON.stringify(build()));
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      const rows = [
+        ...result.value.entry_ticket_offerings,
+        ...(result.value.goods ?? []),
+        ...(result.value.karaoke ? [result.value.karaoke.sales_configuration] : []),
+      ] as unknown as { currency: string }[];
+      expect([...new Set(rows.map((row) => row.currency))]).toEqual([currency]);
+    });
+  }
+
+  it("TC-TST-SEED-003-034 matchesExistingSalesCurrency is true with no existing currency or the same single one, and false with another one or a mixed state (whichever of the two is asked)", () => {
+    const table: [string, string[], boolean][] = [
+      ["JPY", [], true],
+      ["JPY", ["JPY"], true],
+      ["JPY", ["USD"], false],
+      ["JPY", ["JPY", "USD"], false],
+      ["USD", ["JPY", "USD"], false],
+    ];
+    for (const [currency, existing, expected] of table)
+      expect(
+        salesCurrency.matchesExistingSalesCurrency(currency, existing),
+        `${currency} against [${existing.join(",")}]`,
+      ).toBe(expected);
+  });
+
+  it("TC-TST-SEED-003-034 salesCurrencyOf returns the one currency of an accepted input", () => {
+    for (const [, currency, build] of single.slice(0, 2)) {
+      const result = parseInitialDataInput(JSON.stringify(build()));
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(salesCurrency.salesCurrencyOf(result.value)).toBe(currency);
+    }
   });
 });

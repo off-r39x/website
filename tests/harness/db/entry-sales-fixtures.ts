@@ -333,16 +333,23 @@ export async function backendPidOf(client: Client): Promise<number> {
   return Number((await client.query("SELECT pg_backend_pid() AS pid")).rows[0].pid);
 }
 
-/** The app_api_runtime backends that PostgreSQL reports as waiting for the very advisory lock `holderPid` holds (pg_locks). */
-export async function advisoryWaitersOf(admin: Client, holderPid: number): Promise<number[]> {
+/**
+ * The `usename` (default app_api_runtime) backends that PostgreSQL reports as waiting for the very advisory lock `holderPid`
+ * holds (pg_locks).
+ */
+export async function advisoryWaitersOf(
+  admin: Client,
+  holderPid: number,
+  usename = "app_api_runtime",
+): Promise<number[]> {
   return (
     await admin.query(
       `SELECT w.pid FROM pg_locks w
          JOIN pg_locks h ON h.locktype = w.locktype AND h.database = w.database AND h.classid = w.classid
                         AND h.objid = w.objid AND h.objsubid = w.objsubid AND h.granted
-         JOIN pg_stat_activity a ON a.pid = w.pid AND a.usename = 'app_api_runtime'
+         JOIN pg_stat_activity a ON a.pid = w.pid AND a.usename = $2
         WHERE w.locktype = 'advisory' AND NOT w.granted AND h.pid = $1 ORDER BY w.pid`,
-      [holderPid],
+      [holderPid, usename],
     )
   ).rows.map((row) => row.pid as number);
 }
@@ -357,4 +364,15 @@ export async function advisoryLocksHeldBy(admin: Client, pid: number): Promise<n
       )
     ).rows[0].n,
   );
+}
+
+/** The `usename` backends of this database that are inside a pg_sleep (a delay trigger of entry-sales-audit-faults.ts). */
+export async function sleepingBackends(admin: Client, usename: string): Promise<number[]> {
+  return (
+    await admin.query(
+      `SELECT pid FROM pg_stat_activity
+        WHERE datname = current_database() AND usename = $1 AND wait_event = 'PgSleep' ORDER BY pid`,
+      [usename],
+    )
+  ).rows.map((row) => row.pid as number);
 }
