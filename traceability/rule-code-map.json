@@ -7928,7 +7928,7 @@
         "TC-INF-PRV-005-001",
         "TC-SEC-KEY-006-003"
       ],
-      "notes": "Missing or malformed list cursor key/version fails startup"
+      "notes": "Missing or malformed list cursor key/version fails startup; PR-L1-4c-1: a previous Stripe Webhook secret that is malformed or equal to the current one fails API startup, and one placed in a worker fails that worker"
     },
     {
       "rule_id": "SEC-KEY-003",
@@ -13027,7 +13027,13 @@
         "packages/providers/stripe/src/index.ts",
         "packages/observability/src/index.ts"
       ],
-      "test_case_ids": ["TC-OBS-WHK-005-001", "TC-OBS-WHK-005-002"],
+      "test_case_ids": [
+        "TC-OBS-WHK-005-001",
+        "TC-OBS-WHK-005-002",
+        "TC-OBS-SEC-010-008",
+        "TC-OBS-SEC-010-010",
+        "TC-OBS-SEC-010-011"
+      ],
       "notes": "PR-L1-4c-1: signature_secret_slot on the refusals after verification; the webhook.stripe.* records are PR-L1-4c-3"
     }
   ]

@@ -541,10 +541,10 @@ export function createLogger(
           throw new Error("Invalid log record");
       } else if (value.control_category !== undefined || internalKey)
         throw new Error("Invalid log record");
-      // OBS-WHK-005: only webhook.stripe.* and the Webhook's own refusals after the signature verified.
+      // OBS-WHK-005: only the records of a verified Stripe Webhook request and the Webhook's own refusals after the signature verified.
       if (
         value.signature_secret_slot !== undefined &&
-        !value.event_name.startsWith("webhook.stripe.") &&
+        value.event_name !== "webhook.stripe.received" &&
         !(value.event_name === FAIL_CLOSED_EVENT && value.control_category === "webhook_signature")
       )
         throw new Error("Invalid log record");

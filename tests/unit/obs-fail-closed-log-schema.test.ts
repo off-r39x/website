@@ -341,6 +341,17 @@ describe("TC-OBS-WHK-005-002 signature_secret_slot in the log schema (OBS-WHK-00
     },
   );
 
+  it("TC-OBS-WHK-005-002 signature_secret_slot is written on webhook.stripe.received", () => {
+    const received = {
+      event_name: "webhook.stripe.received",
+      level: "INFO",
+      result: "SUCCESS",
+      is_retry: false,
+      signature_secret_slot: "PREVIOUS",
+    } as const;
+    expect(accept(received)).toMatchObject({ signature_secret_slot: "PREVIOUS" });
+  });
+
   it("TC-OBS-WHK-005-002 signature_secret_slot is refused on a fail-closed record of another control", () => {
     const other = refusal({ control_category: "rate_limit" });
     accept(other);

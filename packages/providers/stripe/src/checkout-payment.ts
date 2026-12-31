@@ -5,8 +5,11 @@ import type { CheckoutPaymentSession } from "@off-r39x/application/payment-webho
 
 const STATUSES: readonly unknown[] = [null, "open", "complete", "expired"];
 const PAYMENT_STATUSES: readonly unknown[] = ["paid", "unpaid", "no_payment_required"];
-const PAYMENT_INTENT_ID = /^pi_[A-Za-z0-9_]+$/;
-const CHARGE_ID = /^ch_[A-Za-z0-9_]+$/;
+// The forms and lengths the confirmation transaction accepts.
+const PAYMENT_INTENT_ID = /^pi_[A-Za-z0-9_]{1,250}$/;
+const CHARGE_ID = /^ch_[A-Za-z0-9_]{1,250}$/;
+/** 9999-12-31T23:59:59Z. */
+const LAST_SECOND = 253_402_300_799;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -22,12 +25,17 @@ function paymentOf(intent: unknown): CheckoutPaymentSession["payment"] {
   if (!isRecord(charge) || charge.status !== "succeeded") return null;
   if (typeof charge.id !== "string" || !CHARGE_ID.test(charge.id)) return null;
   const created = charge.created;
-  if (typeof created !== "number" || !Number.isSafeInteger(created) || created < 0) return null;
-  const chargeCreatedAt = new Date(created * 1000);
-  if (Number.isNaN(chargeCreatedAt.getTime())) return null;
+  if (typeof created !== "number" || !Number.isSafeInteger(created)) return null;
+  if (created < 0 || created > LAST_SECOND) return null;
   const receiptUrl = optionalText(charge.receipt_url);
   if (receiptUrl === undefined) return null;
-  return { paymentIntentId: intent.id, chargeId: charge.id, chargeCreatedAt, receiptUrl };
+  return {
+    paymentIntentId: intent.id,
+    chargeId: charge.id,
+    chargeCreatedAt: new Date(created * 1000),
+    // An empty string is no URL (DB-PAY-008: NULL when Stripe returns none).
+    receiptUrl: receiptUrl || null,
+  };
 }
 
 /** Null when the response cannot be trusted: another Session, an unknown status, or a value of a type Stripe never returns. */

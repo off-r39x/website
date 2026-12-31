@@ -251,12 +251,15 @@ describe("TC-PAY-CFM-015-002 the Webhook's confirmation lookup returns only the 
     ["a Charge that is pending", { charge: { status: "pending" } }],
     ["a Charge that failed", { charge: { status: "failed" } }],
     ["a Charge without a status", { charge: { status: undefined } }],
+    ["a PaymentIntent ID that is too long", { intent: { id: `pi_${"a".repeat(251)}` } }],
+    ["a Charge ID that is too long", { charge: { id: `ch_${"a".repeat(251)}` } }],
     ["a Charge ID of another form", { charge: { id: "py_synthetic0001" } }],
     ["a Charge without an ID", { charge: { id: undefined } }],
     ["a Charge without created", { charge: { created: undefined } }],
     ["a created that is a string", { charge: { created: String(LOOKUP_CHARGE_CREATED) } }],
     ["a created with a fraction", { charge: { created: LOOKUP_CHARGE_CREATED + 0.5 } }],
     ["a negative created", { charge: { created: -1 } }],
+    ["a created after the year 9999", { charge: { created: 253_402_300_800 } }],
     ["a created that is no date", { charge: { created: 1e15 } }],
     ["a Receipt URL that is a number", { charge: { receipt_url: 1 } }],
   ];
@@ -268,11 +271,11 @@ describe("TC-PAY-CFM-015-002 the Webhook's confirmation lookup returns only the 
   );
 
   it("TC-PAY-CFM-015-002 a Charge without a Receipt URL is still a payment, with receiptUrl null", async () => {
-    for (const receipt_url of [null, undefined])
+    for (const receipt_url of [null, undefined, ""])
       await expectFound(
         { charge: { receipt_url } },
         { payment: { ...PAYMENT, receiptUrl: null } },
-        `receipt_url ${receipt_url === null ? "null" : "absent"}`,
+        `receipt_url ${JSON.stringify(receipt_url)}`,
       );
   });
 

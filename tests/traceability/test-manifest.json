@@ -61056,9 +61056,7 @@
         "OBS-PAY-002",
         "OBS-PAY-010"
       ],
-      "system_invariant_ids": [
-        "INV-010-03"
-      ],
+      "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
       "preconditions": "createStripeCheckoutPaymentLookup with a synthetic transport (tests/harness/providers/stripe-payment-session.ts) and a recording logger; no network or DB",
@@ -61162,6 +61160,33 @@
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-INF-PRV-002-004",
+      "level": "Provider Contract Smoke",
+      "suite": "provider-contract",
+      "upstream_rule_ids": [
+        "INF-PRV-002",
+        "PAY-CFM-015",
+        "REL-PAY-018"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Manual G9 run with PROVIDER_CONTRACT_STRIPE_SECRET_KEY set to a dedicated test-mode key (sk_test_); the test fails, never skips, when it is missing or not a test key; not part of the PR gates G1..G8 and not run in CI; NOT EXECUTED by AI sessions (no non-production credential), so the contract with the real Stripe is unverified until the repository owner runs pnpm test:provider-contract",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "A real test-mode Session read by the confirmation lookup is open and unpaid with its mode, amount, currency and correlation values and payment null; a real succeeded PaymentIntent with latest_charge expanded is read as a proven payment with a recent creation time and an https Receipt URL"
+      ],
       "expected_observability": [],
       "sensitivity_class": "synthetic",
       "critical": false
