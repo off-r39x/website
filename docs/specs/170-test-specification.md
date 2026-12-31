@@ -1534,7 +1534,7 @@ schema_version
 Stripe Webhookのevent（`SPEC-160` §30.2 `OBS-WHK-006`〜`008`、`UCR-160-009`）は次をassertする。
 
 - `OBS-WHK-007` の3つの表の各行で（2行に当たる場合は上の行の値になることを含む）、出力するevent、件数、`level`・`result`・`failure_class`・`error_code`、`webhook_processing_result`、`webhook_duplicate` が一致する
-- event固有の項目を他のeventで出力しようとすると拒否し、`webhook_event_type` は購読しないtypeを `UNSUBSCRIBED` とする
+- event固有の項目を他のevent（`webhook.stripe.rejection_aggregate` を含む）で出力しようとすると拒否し、`webhook_event_type` は購読しないtypeを `UNSUBSCRIBED` とする
 - 金額・通貨の4項目は `SESSION_AMOUNT_MISMATCH`・`SESSION_CURRENCY_MISMATCH` のときだけ出る
 - raw body、署名、Secret、URL、metadataの値、顧客の氏名・Email・住所・カード情報が出ない
 - hard deadlineで応答した後に `REVIEW_REQUIRED` がcommitした場合と、そのCOMMITの成否が不明でその後も確かめられない場合も、`correlation_failed` が1件出る。成立していなかったと確かめて `FAILED_RETRYABLE` を保存した場合は出ない

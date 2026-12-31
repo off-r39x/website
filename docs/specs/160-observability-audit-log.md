@@ -1253,9 +1253,9 @@ To prevent attack traffic from producing unbounded logs while preserving securit
 
 ### 30.2 Stripe webhook event fields
 
-本節は `webhook.stripe.*` の項目と値を定める（`UCR-160-009`）。§30 のeventの意味、§30.1 の集約、`OBS-WHK-001`〜`005` は変えない。`webhook.zeptomail.*` には適用しない。対象はWebhook requestの処理（`API-WHK-001`）で、`SPEC-150` §27 の内部retryと §42 の照合worker（`RECON.STRIPE_WEBHOOK`）が同じReceiptを再処理するときのeventと値は、それらを実装する前に定める。
+本節は、`webhook.stripe.signature_verified`・`received`・`duplicate`・`processing_completed`・`correlation_failed` の5つのevent（本節では「Stripeの処理event」という）の項目と値を定める（`UCR-160-009`）。`webhook.stripe.rejection_aggregate` は、署名検証に失敗した複数のrequestの集約で、検証済みのEvent ID・Event type・署名Secretのslotを持たないため、本節の対象外とし、§30.1（`rejected_count` を含む）に従う。§30 のeventの意味、§30.1 の集約、`OBS-WHK-001`〜`005` は変えない。`webhook.zeptomail.*` には適用しない。対象はWebhook requestの処理（`API-WHK-001`）で、`SPEC-150` §27 の内部retryと §42 の照合worker（`RECON.STRIPE_WEBHOOK`）が同じReceiptを再処理するときのeventと値は、それらを実装する前に定める。
 
-**OBS-WHK-006:** `webhook.stripe.*` は、§15 の共通項目と `signature_secret_slot`（`OBS-WHK-005`）のほかに、次の項目だけを持つ。§15 の共通項目には加えず、他のeventでは出力しない（§14、§49）。
+**OBS-WHK-006:** Stripeの処理eventは、§15 の共通項目と `signature_secret_slot`（`OBS-WHK-005`）のほかに、次の項目だけを持つ。§15 の共通項目には加えず、他のeventでは出力しない（§14、§49）。
 
 | Field | 型 | 出力するevent |
 |---|---|---|
@@ -1309,7 +1309,7 @@ To prevent attack traffic from producing unbounded logs while preserving securit
 
 - 想定外の例外を `TEMPORARY_FAILURE` とするのは、本eventがoperation終了eventで分類を要し（§15）、応答が5xxで同じEventが再送され、再処理の対象になるためである。原因の区別は `level` と `error_code` による。
 - hard deadlineで応答した後に残った処理は、`processing_completed` を重ねて出力しない。ただし、その処理が後からcommitした場合も、`correlation_failed`、`consistency_review.lifecycle.changed`（`OBS-REC-007`）と、下の `payment.*`・`ticket.issuance.completed` は、それぞれの条件に従って出力する（Reviewに入ったことの観測を失わないため。`OBS-WHK-004`）。
-- rate limitで拒否したrequestは `webhook.stripe.*` を出力しない（§24.1 の `ratelimit.decision.completed` による）。
+- rate limitで拒否したrequestはStripeの処理eventを出力しない（§24.1 の `ratelimit.decision.completed` による）。
 - Stripeでは `permanent_rejection` を出力しない。`SPEC-110` §32 手順4・5 の拒否は `security.fail_closed.triggered`（§22.2 `OBS-SEC-012`）で記録する。
 - §25 の `payment.webhook.received`・`payment.webhook.processing_completed` は、`webhook.stripe.received`・`webhook.stripe.processing_completed` が表すものとし、別に出力しない。
 - `OBS-PAY-003` の `CONSISTENCY_FAILURE` は、`processing_completed` の上の4項目と `error_code` で満たす。
@@ -2356,7 +2356,7 @@ Implementation MUST satisfy all of the following.
 78. A Public Content administration mutation that ends in `SPEC-110` `API-ADM-READ-004` `500` (a stored value that fails the response schema, or two or more Events) leaves no Audit Event: the same-transaction Audit is rolled back and no Audit is written in a separate transaction.
 79. `API-ADM-ENT-SALES-003` records its Audit Events as §37 (`UCR-160-008`): a committed change and a no-change success in the business transaction with only the §35 values (changed field names, `sale_control_state` before/after, `sales_capacity` before/after and the locked `held_quantity` / `committed_quantity`), never the name, description, price, currency or time values; a `409 STATE_CONFLICT` or `422 DOMAIN_RULE_VIOLATION` after authorization as `PRIVILEGED_OPERATION_DENIED` in a short dedicated transaction; no Audit Event for a replay.
 80. Sponsor Logo administration mutations (`SPEC-110` `API-ADM-CNT-019`〜`021`) write their `PRIVILEGED_OPERATION` Audit Event in the same transaction as the change, with `target_type=PUBLIC_CONTENT`, the `logo_ref`, the Publication State before/after and the changed field names only; a PATCH whose values are all unchanged records `NOOP` with empty `changed_fields` in the transaction that locked and judged the row, together with the Transport Idempotency record, and an Audit insert failure rolls both back; a rejection after authorization (`400`, `404`, `409`, `422`, `503`) and a same-key replay write no Audit Event; no display name, URL, Idempotency-Key or `expected_updated_at` value is copied into Audit or logs (`SPEC-110` §47.1, `UCR-110-032`).
-81. `webhook.stripe.*` events carry the `OBS-WHK-006` fields and only the `OBS-WHK-007` combinations of level, result, failure class and error code: one `signature_verified` per request that passes `SPEC-110` §32 step 5, then either one `duplicate` or one `processing_completed` (preceded by one `received` when Business processing starts), plus one `correlation_failed` when the Event cannot be related to a canonical row or the Session correlation does not match. An unsubscribed Event type is recorded as `UNSUBSCRIBED`, amounts and currencies appear only for `SESSION_AMOUNT_MISMATCH` / `SESSION_CURRENCY_MISMATCH`, no raw body, signature, Secret, URL, metadata value or customer data is logged, and the Stripe `result` labels of the webhook metrics are the `OBS-WHK-008` set.
+81. The five `webhook.stripe.*` events of §30.2 (`signature_verified`, `received`, `duplicate`, `processing_completed`, `correlation_failed`; not `rejection_aggregate`, which follows §30.1) carry the `OBS-WHK-006` fields and only the `OBS-WHK-007` combinations of level, result, failure class and error code: one `signature_verified` per request that passes `SPEC-110` §32 step 5, then either one `duplicate` or one `processing_completed` (preceded by one `received` when Business processing starts), plus one `correlation_failed` when the Event cannot be related to a canonical row or the Session correlation does not match. An unsubscribed Event type is recorded as `UNSUBSCRIBED`, amounts and currencies appear only for `SESSION_AMOUNT_MISMATCH` / `SESSION_CURRENCY_MISMATCH`, no raw body, signature, Secret, URL, metadata value or customer data is logged, and the Stripe `result` labels of the webhook metrics are the `OBS-WHK-008` set.
 
 ---
 
@@ -2384,7 +2384,7 @@ Canonical化済みのRecovery command（`API-ADM-REC-003〜007`）は、本書�
 - 検討した別案: (1) `error_code` だけで結果を表す案。`PROCESSED` と `IGNORED` を区別できないため採らなかった。(2) event名に結果を入れる案。§16 の命名と `OBS-LOG-003` の趣旨に合わないため採らなかった。(3) §15 の共通項目に加える案。1つの系統のeventだけの項目であり、§22.1・§24.1 と同じくevent固有とした。(4) 購読しないtypeの元の値を出力する案。値の集合が有限でないため採らなかった。
 - 変更しない場合の影響: Webhookの重複、保存の失敗、不整合が `http.request.completed` のstatusでしか見えない。
 - 影響を受ける可能性がある仕様書: `SPEC-150`（`REL-PAY-018` の観測の箇条に参照を加えた）、`SPEC-170`（§55 のTest。同じ変更で改めた）、`SPEC-120`（ZeptoMailのWebhookの項目と値は範囲外として残す。変更不要）、`SPEC-110`・`SPEC-140`（応答とredactionの規則は変えない。変更不要）。
-- 範囲外として残す事項: `SPEC-150` §27 の内部retryと §42 の照合workerが同じReceiptを再処理するときの、eventの出し方・`operation_id`・metricの数え方。それらを実装する前に定める。
+- 範囲外として残す事項: `SPEC-150` §27 の内部retryと §42 の照合workerが同じReceiptを再処理するときの、eventの出し方・`operation_id`・metricの数え方。それらを実装する前に定める。`webhook.stripe.rejection_aggregate`（§30.1）の `rejected_count` 以外の項目と、`level`・`result` などの値も、集約を実装する前に定める。
 - 反映: 本改訂（v2.22.0）で §30.2 と §59 の81を追加した。新しいevent名、metric、alert、Audit、応答のerror codeは追加しない。
 
 ### UCR-110-032 — INCORPORATED（SPEC-110起票、v2.20.0）
