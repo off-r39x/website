@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-170
 title: Test Specification
-version: 2.27.0
+version: 2.28.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -2202,7 +2202,7 @@ SPEC-170に準拠したTest implementationは、少なくとも次をすべて�
 - `UCR-150-011`: `INCORPORATED`（`SPEC-150` `REL-PAY-017`・`REL-REC-021`・§43、`SPEC-070` §19 `PAY-WHK-017`、`SPEC-100` §43、`SPEC-110` §32 手順14・15・§32.1・`API-ADM-REC-004`・§61 Acceptance 71、本書 §32のTest。Test Case IDは実装のWork Planが §5 に従って割り当てる）
 - `UCR-150-012`: `INCORPORATED`（`SPEC-150` `REL-PAY-018`・`REL-PAY-019`・`REL-WHK-010`・`REL-REC-021`・`REL-REC-022`・§43、`SPEC-070` §10・§18・§19・§20、`SPEC-100` §43・§48、`SPEC-110` §32・§61 Acceptance 78、本書 §32のTest。Test Case IDは実装のWork Planが §5 に従って割り当てる）
 - `UCR-110-035`: `INCORPORATED`（`SPEC-110` §33 `API-TKT-003`・§61 Acceptance 79、`SPEC-080` §16・§42・§43、`SPEC-150` §30・§43・`REL-REC-023`、`SPEC-100` §43・§48、本書 §35のTest。Test Case IDは実装のWork Planが §5 に従って割り当てる）
-- `UCR-080-001`: `INCORPORATED`（`SPEC-080` §21・§23・§30・§31・§33・§42・§43、`SPEC-100` §26・§43・§47・§48、`SPEC-110` §37・§39・§51・§61 Acceptance 80、`SPEC-150` §30・§31・`REL-REC-024`、`SPEC-160` §37、本書 §36のTest。Test Case IDは実装のWork Planが §5 に従って割り当てる）
+- `UCR-080-001`: `INCORPORATED`（`SPEC-080` §21・§23・§30・§31・§33・§42・§43、`SPEC-100` §26・§43・§47・§48、`SPEC-110` §37・§39・§51・§61 Acceptance 81、`SPEC-150` §30・§31・`REL-REC-024`、`SPEC-160` §37、本書 §36のTest。Test Case IDは実装のWork Planが §5 に従って割り当てる）
 - `UCR-070-004`: `INCORPORATED`（`SPEC-070` `PAY-CFM-015`・§42、`SPEC-100` `DB-PAY-008`、`SPEC-110` §32・§32.1・`API-ADM-REC-004`、本書 §32のTest。Test Case IDは実装のWork Planが §5 に従って割り当てる）
 - `UCR-150-008`〜`009`: `INCORPORATED`（`SPEC-150` `REL-PAY-014`・`REL-PAY-015`・`REL-REC-020`・§21.2・§42・§43、`SPEC-100` §43、本書 §50・§51のTest。Test Case IDは実装のWork Planが §5 に従って割り当てる）
 - `UCR-150-010`: `INCORPORATED`（`SPEC-150` `REL-PAY-016`・§11、`SPEC-110` §30 手順3と表、`SPEC-070` §6・§11・§25・§27・`PAY-FLR-003`・§30、`SPEC-160` `OBS-PAY-010`・§59 の74、本書 §17.1・§18・§32のTest（Payment Deadlineの前の `checkout.session.expired` の処理を含む）、§49のmirror。Test Case IDは実装のWork Planが §5 に従って割り当てる）

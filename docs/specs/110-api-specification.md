@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-110
 title: API Specification
-version: 2.48.0
+version: 2.49.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -2923,7 +2923,7 @@ resolveConsistencyReviewCase()
 77. `API-TKT-001`・`002` は §33 の形で返し、検証済みPrincipalのBusiness ProfileがOwnerで、Orderが `CONFIRMED` のEntry Ticketだけを対象とする（Owner条件とOrder Stateの条件は同じqueryに含める）。一覧はTicket Stateを問わず全件を `issued_at DESC, public_ref DESC` で返し、`limit` と `cursor` 以外のqueryを `400` とし、cursorを本人のBusiness Profileに結び付け、別のProfileのcursorを `400 VALIDATION_FAILED` とする。詳細は、存在しない・他人の・Orderが `CONFIRMED` でないTicketを同じ `404 RESOURCE_NOT_FOUND` とし、query parameterを読まず、Check-inの行があれば `check_in` に `checked_in_at` を、なければ `null` を返す。Ticket StateとCheck-inが食い違っていても保存値を返し、`500` にせず、Caseを作らず、Stateを変えない（受付可否の表示は、`state` が `VALID` で `check_in` が `null` の場合だけ使用可能とする。`SPEC-050` §18.6）。時刻由来のexpirationは評価しない。`state` は保存値をそのまま返して時刻から導かず、`offering.name` は購入時の `item_name_snapshot` とする。issuance ordinalとそれから導ける番号、Internal ID、Owner・Staff・Role Assignmentの識別子、`valid_from`・`valid_until`、QR payload・token、Stripe ID、Eventの情報を返さない。DB障害は一覧を空の一覧に、詳細を `404` に変えず、`503 DATABASE_TEMPORARY_FAILURE` とする（§50、§51。`UCR-110-034`）。
 78. `API-WHK-001` は、Payment Bindingへ解決できないSessionの `checkout.session.completed`・`checkout.session.expired` をStripeを照会せずCaseを作らずに、`completed` はReceipt `REVIEW_REQUIRED`（200）、`expired` は `IGNORED`（200）とし、`completed` で取り直したSessionが `complete`・`paid` でなければ `FAILED_RETRYABLE`（500）、Payment Bindingの非activeと `mode`・金額・通貨・correlationの不一致、Order `PREPARED`、未支払側の終端のOrderでは確定せず、Case（`SPEC-150` `REL-REC-021`・`REL-REC-022`）とReceipt `REVIEW_REQUIRED`（200）を同じtransactionでcommitする。`checkout.session.expired` は `SPEC-150` `REL-PAY-019` のとおり `PROCESSED`・`REVIEW_REQUIRED`・`IGNORED`・`FAILED_RETRYABLE` とする（`UCR-150-012`）。
 79. `API-TKT-003` が、最初の表示で1件だけQR Tokenを発行し、2回目以降と並行する要求で同じpayloadを返し、`USED` / `CANCELED` / `EXPIRED` では `409 STATE_CONFLICT`、`VALID` でCheck-inがあるTicketと復元できないTokenではQRを返さず新しいTokenも発行せずに §33 のerrorを返し、payloadをlogとerrorに出さない。
-80. `API-STF-CHK-001` は、Entry受付期間の外で `OUTSIDE_CHECKIN_WINDOW`（422）を返しTicketとCheck-inを変えない。Ticket StateとCheck-inの不整合では `CONSISTENCY_REVIEW_REQUIRED`（409）を返し、`SPEC-150` `REL-REC-024` のCaseが1件に収束する。同じTicketの並行する要求では1件だけが `CHECKED_IN` となる（`UCR-080-001`）。
+81. `API-STF-CHK-001` は、Entry受付期間の外で `OUTSIDE_CHECKIN_WINDOW`（422）を返しTicketとCheck-inを変えない。Ticket StateとCheck-inの不整合では `CONSISTENCY_REVIEW_REQUIRED`（409）を返し、`SPEC-150` `REL-REC-024` のCaseが1件に収束する。同じTicketの並行する要求では1件だけが `CHECKED_IN` となる（`UCR-080-001`）。
 
 ---
 
@@ -3580,7 +3580,7 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 
 ### UCR-080-001 — INCORPORATED（SPEC-080起票）
 
-- **Status:** `INCORPORATED`（本改訂 v2.48.0。プロジェクト所有者の決定、2027-01-01）。§21 の `OUTSIDE_CHECKIN_WINDOW` の意味にEntryを加え、§37 にlockの後の再検証、復元しないこと、Roleの再確認、不整合のCase、成功のAuditを、§39 と §51 に `COMMIT` の結果が不明な場合の照合を加え、§61 Acceptance 80 を足した。Operation、Capability、error code、outcomeとHTTPの対応は変えない。要求・理由・検討した別案は `SPEC-080` §69 `UCR-080-001` に記録した。
+- **Status:** `INCORPORATED`（本改訂 v2.49.0。プロジェクト所有者の決定、2027-01-01）。§21 の `OUTSIDE_CHECKIN_WINDOW` の意味にEntryを加え、§37 にlockの後の再検証、復元しないこと、Roleの再確認、不整合のCase、成功のAuditを、§39 と §51 に `COMMIT` の結果が不明な場合の照合を加え、§61 Acceptance 81 を足した。Operation、Capability、error code、outcomeとHTTPの対応は変えない。要求・理由・検討した別案は `SPEC-080` §69 `UCR-080-001` に記録した。
 
 ### UCR-070-004 — INCORPORATED（SPEC-070起票）
 

@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-160
 title: Observability and Audit Log
-version: 2.22.0
+version: 2.23.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -2275,7 +2275,7 @@ Implementation MUST satisfy all of the following.
 78. A Public Content administration mutation that ends in `SPEC-110` `API-ADM-READ-004` `500` (a stored value that fails the response schema, or two or more Events) leaves no Audit Event: the same-transaction Audit is rolled back and no Audit is written in a separate transaction.
 79. `API-ADM-ENT-SALES-003` records its Audit Events as §37 (`UCR-160-008`): a committed change and a no-change success in the business transaction with only the §35 values (changed field names, `sale_control_state` before/after, `sales_capacity` before/after and the locked `held_quantity` / `committed_quantity`), never the name, description, price, currency or time values; a `409 STATE_CONFLICT` or `422 DOMAIN_RULE_VIOLATION` after authorization as `PRIVILEGED_OPERATION_DENIED` in a short dedicated transaction; no Audit Event for a replay.
 80. Sponsor Logo administration mutations (`SPEC-110` `API-ADM-CNT-019`〜`021`) write their `PRIVILEGED_OPERATION` Audit Event in the same transaction as the change, with `target_type=PUBLIC_CONTENT`, the `logo_ref`, the Publication State before/after and the changed field names only; a PATCH whose values are all unchanged records `NOOP` with empty `changed_fields` in the transaction that locked and judged the row, together with the Transport Idempotency record, and an Audit insert failure rolls both back; a rejection after authorization (`400`, `404`, `409`, `422`, `503`) and a same-key replay write no Audit Event; no display name, URL, Idempotency-Key or `expected_updated_at` value is copied into Audit or logs (`SPEC-110` §47.1, `UCR-110-032`).
-81. A committed Entry Check-in writes exactly one `PRIVILEGED_OPERATION` Audit Event in the same transaction, and an Audit insert failure rolls back the Ticket State and the Check-in. `ALREADY_USED`, a rejection after authorization, `CONSISTENCY_REVIEW_REQUIRED` and a temporary failure write no Audit Event and are traceable from the §26 events (`UCR-080-001`).
+82. A committed Entry Check-in writes exactly one `PRIVILEGED_OPERATION` Audit Event in the same transaction, and an Audit insert failure rolls back the Ticket State and the Check-in. `ALREADY_USED`, a rejection after authorization, `CONSISTENCY_REVIEW_REQUIRED` and a temporary failure write no Audit Event and are traceable from the §26 events (`UCR-080-001`).
 
 ---
 
@@ -2294,11 +2294,11 @@ Implementation MUST satisfy all of the following.
 
 Canonical化済みのRecovery command（`API-ADM-REC-003〜007`）は、本書の `OBS-AUD-011`、`OBS-AUD-012`、`OBS-REC-*`、Correlation、Metric、Alert contractをそのexact Operation IDへ適用する。SPEC-160側でgeneric Recovery APIを追加しない。
 
-### UCR-080-001 — INCORPORATED（SPEC-080起票、v2.22.0）
+### UCR-080-001 — INCORPORATED（SPEC-080起票、v2.23.0）
 
-- 対象: SPEC-160（§37 の表のEntry Check-inの行、§58 の `INV-010-05` の行、§59 の81）
+- 対象: SPEC-160（§37 の表のEntry Check-inの行、§58 の `INV-010-05` の行、§59 の82）
 - 要求する変更（決定）: Entry Check-inのAuditは、成立したCheck-in 1件につき1行とし、`ALREADY_USED`・認可後の拒否・不整合・一時障害では書かず、§26 のeventで追跡する。Capabilityの拒否は従来どおり §36.3 で記録する。
-- 反映: 本改訂（v2.22.0）。§36.1 の一覧は既にEntry Check-inを含むので変えない。新しいevent名、列、metric、alertは追加しない。Karaoke Check-inの行は変えず、`API-STF-CHK-002` を実装する前に、同じ扱いにするかを決める。要求・理由・検討した別案は `SPEC-080` §69 `UCR-080-001` に記録した。
+- 反映: 本改訂（v2.23.0）。§36.1 の一覧は既にEntry Check-inを含むので変えない。新しいevent名、列、metric、alertは追加しない。Karaoke Check-inの行は変えず、`API-STF-CHK-002` を実装する前に、同じ扱いにするかを決める。要求・理由・検討した別案は `SPEC-080` §69 `UCR-080-001` に記録した。
 
 ### UCR-110-032 — INCORPORATED（SPEC-110起票、v2.20.0）
 

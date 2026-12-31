@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-150
 title: Reliability, Error and Recovery
-version: 3.6.0
+version: 3.7.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -1472,7 +1472,7 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 61. Business Confirmation transactionは、lockの取得の後、状態を変える前に、OrderのPurpose、Order totalとOrder Itemの合計、Payment Bindingの金額・通貨、`HELD` Allocationの数量、Offeringの `held_quantity`、Payment BindingのPaymentIntent・Chargeの値を確かめ、成り立たなければ確定せず、同じtransactionでOrderを `AWAITING_PAYMENT` なら `REVIEW_REQUIRED` にし、Caseを `r150:PAY_CONFIRMATION_INCONSISTENT:order:<order_public_ref>:epoch-<n>`、対象FK `order_id`・`payment_binding_id`、`details` は `condition` だけで記録し、Webhookから呼ばれた場合はReceiptを `REVIEW_REQUIRED` にする。Allocation・counter・権利・Notification Request・Payment Bindingは変えない。同じincidentの再試行は経路によらず既存Caseへ収束し、一意制約の競合でtransactionを中止せずReceiptの記録を続け、`details` を更新しない。`API-ADM-REC-004` はCaseとTransport Idempotencyの記録を同じtransactionでcommitしてから `409 CONSISTENCY_REVIEW_REQUIRED` を返す（`REL-PAY-017`、`REL-REC-021`、`UCR-150-011`）。
 62. `checkout.session.completed` のWebhookは、取り直したSessionが `complete`・`paid` でなければReceiptを `FAILED_RETRYABLE` にし、Payment Bindingの非active、Sessionの `mode`・金額・通貨・correlationの不一致では確定のtransactionを呼ばずに、Order `FOR UPDATE` の後のStateで、`AWAITING_PAYMENT`・`PREPARED` なら `REVIEW_REQUIRED` にし（他は変えない）、`REL-REC-021` のkeyと `details` `{"condition": ...}` のCaseとReceipt `REVIEW_REQUIRED`（200）を同じtransactionでcommitする。確定のtransactionが `PREPARED` を読んだ場合は `condition` `ORDER_PREPARED` で同じとし、終端のOrderでは、Orderと成功PaymentのcorrelationをPayment Bindingに書かず、`r150:PAY_LATE_SUCCESS_RESOURCE_REUSED:order:<order_public_ref>:epoch-<n>`、対象FK `order_id`・`payment_binding_id`、`details` `{}` のCaseとReceipt `REVIEW_REQUIRED` を記録する。`checkout.session.expired` は、`AWAITING_PAYMENT` でlookupが `expired`・`unpaid` なら `EXPIRED` と解放とReceipt `PROCESSED`（counterが不足すればCaseとReceipt `REVIEW_REQUIRED`）、`complete`・`paid` なら `condition` `EXPIRED_EVENT_SESSION_PAID` のReview、それ以外は `FAILED_RETRYABLE` とし、`PREPARED` は `ORDER_PREPARED` のReview、`REVIEW_REQUIRED`・`CONFIRMED`・終端・非activeのBindingは `IGNORED` とする。Payment Bindingへ解決できないSessionのEventは、Stripeを照会せず、Caseを作らず、`completed` はReceiptを `REVIEW_REQUIRED`、`expired` は `IGNORED` にする（その後にbindされたSessionのOrderは §42 の照合が失効させる）。表の確認の後にPayment Bindingが非activeになった場合は、確定のtransactionがOrderのStateによらず何も変えずに戻り、Receiptを `FAILED_RETRYABLE` にする。Orderが `CONFIRMED` でも未支払側の終端でも、Orderを `CONFIRMED` にしたBinding以外（終端では全Binding）のPayment BindingのSessionが `status=expired` かつ `payment_status=unpaid` でない場合（支払が成功している、`open` などで支払が今後成立しうる、または照会できずに確かめられない場合）、`REL-REC-021` のCaseはresolveしない。未支払側の終端のOrderの確定の根拠のSessionも同じ基準で確かめる。`expired` でlookupが `complete`・`paid` の後にOrderが終端になっていれば `REL-REC-022` のCaseとReceipt `REVIEW_REQUIRED` にする。同じincidentの再試行は既存Caseへ収束し、Receiptの条件付き更新が0行ならOrder・Caseを含めて何も残らない（`REL-PAY-017`、`REL-PAY-018`、`REL-PAY-019`、`REL-WHK-010`、`REL-REC-021`、`REL-REC-022`、`UCR-150-012`）。
 63. Entry Ticketの、読取りを許可したkey versionのActive QR Tokenを復元できない場合に、新しいTokenを発行せず、同じTicketの再試行と同時実行で `REL-REC-023` のCaseが1件に収束し、許可していないkey versionではCaseを作らず、Caseの記録の途中で復元できるTokenへrotationされた場合はCaseを残さない。
-64. Entry TicketのStateとCheck-inの不整合は、同じTicketを同時に何回scanしても `REL-REC-024` の1件のCaseに収束し、TicketとCheck-inは変わらない。
+65. Entry TicketのStateとCheck-inの不整合は、同じTicketを同時に何回scanしても `REL-REC-024` の1件のCaseに収束し、TicketとCheck-inは変わらない。
 
 ---
 
@@ -1650,7 +1650,7 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 
 ### UCR-080-001（SPEC-080起票）
 
-- **Status:** `INCORPORATED`（本改訂 v3.6.0。プロジェクト所有者の決定、2027-01-01）。
+- **Status:** `INCORPORATED`（本改訂 v3.7.0。プロジェクト所有者の決定、2027-01-01）。
 - 対象: §30（`REL-TQR-007` の注記）、§31（`REL-TQR-010` の注記）、§42、§43、§44（`REL-REC-023` の他の経路の例、`REL-REC-024`）、§66。
 - 内容: Entry Check-inが保存されたQR Tokenを復元しないこと、Entry TicketのStateとCheck-inの不整合のCaseの `dedupe_key`・対象FK・`details`・post-verification、`COMMIT` の結果が不明な場合の照合を定めた。新しいreason codeは追加していない。要求・理由・検討した別案は `SPEC-080` §69 `UCR-080-001` に記録した。
 - 残作業: Karaoke TicketのCase。不整合を直すOperation（どの仕様にもない。直すまでCaseはunresolvedで残る）。
