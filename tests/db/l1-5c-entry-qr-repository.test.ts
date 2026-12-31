@@ -289,6 +289,24 @@ describe("TC-REL-DB-009-011 the repository turns a temporary failure into unavai
     expect(events.filter((event) => event.level !== "INFO")).toEqual([]);
   });
 
+  it("TC-REL-DB-009-011 an exception of issue() comes out even when the end of its empty transaction is unknown", async () => {
+    const ticket = await seedQrTicket(admin, eventId);
+    const failure = new Error("synthetic issue failure");
+    const fault = failingPoolStatement(pool, /^COMMIT/, () =>
+      Object.assign(new Error("synthetic"), { code: "57014" }),
+    );
+    await expect(
+      createOwnerTicketQrRepository(fault.pool).provisionEntryQrToken({
+        ...inputOf(ticket),
+        issue: () => {
+          throw failure;
+        },
+      }),
+    ).rejects.toBe(failure);
+    expect(fault.fired()).toBe(1);
+    expect(await tokenCounts(admin, ticket)).toEqual({ active: 0, revoked: 0 });
+  });
+
   for (const [code, expected] of [
     ["40001", "review"],
     ["57014", "unavailable"],

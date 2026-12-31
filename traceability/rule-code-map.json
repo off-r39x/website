@@ -8552,7 +8552,7 @@
     {
       "rule_id": "SEC-QR-008",
       "code_paths": ["packages/security/src/qr/token.ts", "packages/security/src/qr/index.ts"],
-      "test_case_ids": ["TC-SEC-QR-008-001"],
+      "test_case_ids": ["TC-SEC-QR-008-001", "TC-API-003-227", "TC-SEC-QR-009-002"],
       "notes": "implementation mapping only: pure QR crypto in packages/security; no DB or API use until PR-L1-5c"
     },
     {

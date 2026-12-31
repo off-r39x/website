@@ -412,7 +412,7 @@ describe("TC-REL-DB-008-002 an unknown COMMIT result is read back, never replaye
     });
 });
 
-describe("TC-DB-TQR-002-002 no column of the database holds the payload or the token after issue, reuse and failures (DB-TQR-002, SEC-QR-012, REL-TQR-011)", () => {
+describe("TC-DB-TQR-002-002 no column of the database holds the payload or the token after issue, reuse and failures (DB-TQR-002, SEC-QR-001, REL-TQR-011)", () => {
   it("TC-DB-TQR-002-002 after an issue, a reload, a failed issue, a lost acknowledgement and a Case, no app table holds them and no log record does", async () => {
     const lines: string[] = [];
     const ticket = await seedQrTicket(admin, eventId);
