@@ -45285,6 +45285,7 @@
       "level": "Security",
       "suite": "security",
       "upstream_rule_ids": [
+        "OBS-WHK-005",
         "OBS-SEC-010",
         "OBS-SEC-011",
         "OBS-SEC-012",
@@ -45372,6 +45373,7 @@
       "level": "Security",
       "suite": "security",
       "upstream_rule_ids": [
+        "OBS-WHK-005",
         "OBS-SEC-010",
         "OBS-SEC-011",
         "OBS-SEC-012",
@@ -45415,6 +45417,7 @@
       "level": "Security",
       "suite": "security",
       "upstream_rule_ids": [
+        "OBS-WHK-005",
         "OBS-SEC-010",
         "OBS-SEC-011",
         "OBS-SEC-012",
@@ -60987,6 +60990,181 @@
       "expected_observability": [],
       "sensitivity_class": "synthetic",
       "critical": true
+    },
+    {
+      "test_case_id": "TC-INF-PRV-005-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "INF-PRV-005",
+        "SEC-KEY-006",
+        "SEC-KEY-007"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Synthetic API environment (tests/harness/config/api-env.ts); no DB, network or real Secret",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Unset or empty STRIPE_WEBHOOK_SECRET_PREVIOUS is no overlap; a different value is read as the previous secret; the same value as the current one is SecurityConfigurationError without any value; the value shape check equals that of the current secret; a previous secret does not replace a missing current one"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-SEC-KEY-006-003",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "SEC-KEY-006",
+        "INF-PRV-005"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Synthetic worker environments (tests/harness/config/api-env.ts); no DB, network or real Secret",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "The Email Worker and the Reconciliation Worker fail to start when STRIPE_WEBHOOK_SECRET_PREVIOUS is set; no value is echoed"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-PAY-CFM-015-002",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "PAY-CFM-015",
+        "REL-PAY-018",
+        "REL-PAY-019",
+        "REL-RTY-006",
+        "OBS-PAY-002",
+        "OBS-PAY-010"
+      ],
+      "system_invariant_ids": [
+        "INV-010-03"
+      ],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "createStripeCheckoutPaymentLookup with a synthetic transport (tests/harness/providers/stripe-payment-session.ts) and a recording logger; no network or DB",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Returns only the confirmation values; mode, amount, currency and correlation differences are values; untrusted shapes and IDs are a failed lookup; an unproven PaymentIntent or Charge is payment null; no personal data, card or Session URL is returned; the existing Checkout lookup is unchanged"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [
+        "One GET retrieve per call with expand payment_intent.latest_charge; none for an invalid ID, a passed deadline or an aborted signal"
+      ],
+      "expected_observability": [
+        "One payment.checkout.provider_call per sent request, without personal data or URLs"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-WHK-005-001",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "OBS-WHK-005",
+        "OBS-WHK-001",
+        "OBS-SEC-012",
+        "SEC-KEY-007"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-WHK-001"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Stripe Webhook verifier with synthetic current and previous secrets, recording logger through the real log schema; Date faked",
+      "fixture_ids": [],
+      "clock_instant": "2030-01-01T00:00:00Z",
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "Every refusal is still null"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "security.fail_closed.triggered of the four refusals after verification carries signature_secret_slot CURRENT or PREVIOUS; an unverified request carries none; no secret or signature is logged"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-WHK-005-002",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "OBS-WHK-005",
+        "TST-OBS-001"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Real log schema with an in-memory sink",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "signature_secret_slot accepts only CURRENT and PREVIOUS and is refused on events outside the Webhook"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "A refused record reaches no sink"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-DEV-SEC-004-021",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "DEV-SEC-004",
+        "INF-PRV-005"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Fixture trees with run-time assembled synthetic values",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "A STRIPE_WEBHOOK_SECRET_PREVIOUS assignment with a real-looking value is an env-secret finding whose value is not printed; an empty one is not a finding"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
     }
   ]
 }

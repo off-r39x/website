@@ -440,6 +440,8 @@ const event = z
     retry_after_seconds: z.number().int().positive().optional(),
     // SPEC-160 §22.2: only on security.fail_closed.triggered (checked in log()).
     control_category: z.enum(FAIL_CLOSED_CONTROL_CATEGORIES).optional(),
+    // SPEC-160 OBS-WHK-005: which Stripe Webhook secret verified the request (checked in log()).
+    signature_secret_slot: z.enum(["CURRENT", "PREVIOUS"]).optional(),
   })
   .strict();
 export type LoggerContext = z.input<typeof context>;
@@ -538,6 +540,13 @@ export function createLogger(
         )
           throw new Error("Invalid log record");
       } else if (value.control_category !== undefined || internalKey)
+        throw new Error("Invalid log record");
+      // OBS-WHK-005: only webhook.stripe.* and the Webhook's own refusals after the signature verified.
+      if (
+        value.signature_secret_slot !== undefined &&
+        !value.event_name.startsWith("webhook.stripe.") &&
+        !(value.event_name === FAIL_CLOSED_EVENT && value.control_category === "webhook_signature")
+      )
         throw new Error("Invalid log record");
       if (value.event_name === READINESS_EVENT) {
         // OBS-SEC-013 3: no operation (none of the section 9.1 keys, no execution id), ERROR / FAILED, an item code.

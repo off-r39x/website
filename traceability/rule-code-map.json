@@ -3044,7 +3044,8 @@
         "TC-DEV-SEC-004-002",
         "TC-DEV-SEC-004-006",
         "TC-DEV-SEC-004-007",
-        "TC-DEV-SEC-004-009"
+        "TC-DEV-SEC-004-009",
+        "TC-DEV-SEC-004-021"
       ],
       "notes": "implementation mapping only: secret / raw QR / PII scan; matched values are never printed"
     },
@@ -7920,7 +7921,13 @@
     {
       "rule_id": "SEC-KEY-006",
       "code_paths": ["packages/config/src/index.ts", "apps/api/src/bootstrap/index.ts"],
-      "test_case_ids": ["TC-INF-SEC-007-002", "TC-INF-SEC-007-003", "TC-INF-SEC-007-006"],
+      "test_case_ids": [
+        "TC-INF-SEC-007-002",
+        "TC-INF-SEC-007-003",
+        "TC-INF-SEC-007-006",
+        "TC-INF-PRV-005-001",
+        "TC-SEC-KEY-006-003"
+      ],
       "notes": "Missing or malformed list cursor key/version fails startup"
     },
     {
@@ -9865,7 +9872,8 @@
         "TC-REL-RTY-006-002",
         "TC-REL-RTY-006-003",
         "TC-REL-PAY-016-003",
-        "TC-REL-RTY-006-401"
+        "TC-REL-RTY-006-401",
+        "TC-PAY-CFM-015-002"
       ],
       "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
     },
@@ -9890,7 +9898,8 @@
         "packages/providers/stripe/src/checkout.ts",
         "packages/providers/stripe/src/same-key-write.ts",
         "packages/providers/stripe/src/index.ts",
-        "packages/providers/stripe/src/checkout-closure.ts"
+        "packages/providers/stripe/src/checkout-closure.ts",
+        "packages/providers/stripe/src/checkout-payment.ts"
       ],
       "test_case_ids": [
         "TC-OBS-PAY-002-001",
@@ -9898,7 +9907,8 @@
         "TC-OBS-SEC-010-008",
         "TC-OBS-SEC-010-010",
         "TC-OBS-PAY-002-201",
-        "TC-OBS-PAY-010-201"
+        "TC-OBS-PAY-010-201",
+        "TC-PAY-CFM-015-002"
       ],
       "notes": "PR-L1-3a provider implementation mapping only; Attempt state, transaction B and live Provider contracts are not asserted"
     },
@@ -10118,7 +10128,12 @@
         "packages/providers/stripe/src/index.ts",
         "packages/providers/stripe/src/log.ts"
       ],
-      "test_case_ids": ["TC-OBS-SEC-010-008", "TC-OBS-SEC-010-010", "TC-OBS-SEC-010-011"],
+      "test_case_ids": [
+        "TC-OBS-SEC-010-008",
+        "TC-OBS-SEC-010-010",
+        "TC-OBS-SEC-010-011",
+        "TC-OBS-WHK-005-001"
+      ],
       "notes": "implementation mapping only: maps the parts written every time (a livemode mismatch, an input that is not raw bytes, a payload that is not JSON, a value that is not a provider event) and the individual output of a signature refusal; the section 30.1 aggregation (first 20 individual records, rejection_aggregate) and the metric r39x_security_fail_closed_total are not implemented and are a later PR; synthetic evidence only"
     },
     {
@@ -10156,7 +10171,8 @@
         "TC-OBS-SEC-010-010",
         "TC-OBS-REC-010-002",
         "TC-OBS-SEC-010-007",
-        "TC-OBS-REC-011-001"
+        "TC-OBS-REC-011-001",
+        "TC-OBS-WHK-005-002"
       ],
       "notes": "implementation mapping only: SPEC-160 v2.8.0 (UCR-160-001 / UCR-160-004) PR-B: startup, readiness (OBS-SEC-013), worker host (OBS-REC-010), /auth/* refusals and the required control_category / operation_id; Stripe is PR-C, the metric is a later PR (log only); synthetic evidence only"
     },
@@ -10605,7 +10621,8 @@
         "TC-OBS-PAY-010-202",
         "TC-OBS-PAY-010-203",
         "TC-OBS-PAY-010-401",
-        "TC-REL-REC-002-404"
+        "TC-REL-REC-002-404",
+        "TC-PAY-CFM-015-002"
       ],
       "notes": "implementation mapping only: SPEC-160 v2.10.0 (UCR-160-004) PR-C: Stripe Checkout Session / Refund lookups emit payment.checkout.provider_call / refund.provider_call once per call with the caller's correlation; no security.fail_closed.triggered; synthetic evidence only. PR-L1-2e-4: a lookup whose body is a JSON scalar settles as TEMPORARY_FAILURE STRIPE_INVALID_RESPONSE without reaching the SDK (no unhandled rejection)"
     },
@@ -10620,7 +10637,8 @@
         "TC-OBS-SEC-010-008",
         "TC-OBS-SEC-010-010",
         "TC-DEV-API-009-001",
-        "TC-SEC-PII-007-001"
+        "TC-SEC-PII-007-001",
+        "TC-OBS-WHK-005-001"
       ],
       "notes": "implementation mapping only: PR-C Stripe webhook verifier refusals carry no signature, secret or raw body; synthetic evidence only"
     },
@@ -10751,10 +10769,16 @@
       "rule_id": "SEC-KEY-007",
       "code_paths": [
         "packages/providers/stripe/src/index.ts",
-        "apps/api/src/api/webhooks/stripe.ts"
+        "apps/api/src/api/webhooks/stripe.ts",
+        "packages/config/src/index.ts"
       ],
-      "test_case_ids": ["TC-SEC-KEY-007-001", "TC-SEC-KEY-007-002"],
-      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate is taken over by one conditional UPDATE of updated_at only when its last update is at least 8 seconds old, otherwise 503 TEMPORARY_UNAVAILABLE without dispatch (SPEC-110 section 32 step 9, PR #158), and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only; W-1 is unresolved: packages/config does not yet read the previous secret (STRIPE_WEBHOOK_SECRET_PREVIOUS) and there is no startup validation, the verifier only accepts current / previous as arguments; the secretSlot the verifier returns (which secret verified the event, SPEC-140 section 46.1 internal metadata) is neither recorded nor stored by the intake, and where it is recorded is decided in the specification PR (W-1)"
+      "test_case_ids": [
+        "TC-SEC-KEY-007-001",
+        "TC-SEC-KEY-007-002",
+        "TC-INF-PRV-005-001",
+        "TC-OBS-WHK-005-001"
+      ],
+      "notes": "implementation mapping only: PR-L1-4a intake boundary only; route not mounted; dispatch, confirmation and the section 32.2 mapping are PR-L1-4b/4c; a RECEIVED duplicate is taken over by one conditional UPDATE of updated_at only when its last update is at least 8 seconds old, otherwise 503 TEMPORARY_UNAVAILABLE without dispatch (SPEC-110 section 32 step 9, PR #158), and a REVIEW_REQUIRED duplicate is 200 without dispatch (SPEC-110 section 32.2); synthetic evidence only; PR-L1-4c-1: packages/config reads and validates STRIPE_WEBHOOK_SECRET_PREVIOUS, and the refusals after verification record the slot (OBS-WHK-005); passing the previous secret to the verifier is PR-L1-4c-3"
     },
     {
       "rule_id": "PAY-WHK-007",
@@ -12337,13 +12361,17 @@
       "code_paths": [
         "packages/db/src/transactions/entry-confirmation.ts",
         "packages/application/src/entry-confirmation.ts",
-        "packages/db/migrations/0023_confirmation_review_grants.sql"
+        "packages/db/migrations/0023_confirmation_review_grants.sql",
+        "packages/providers/stripe/src/index.ts",
+        "packages/providers/stripe/src/checkout-payment.ts",
+        "packages/application/src/payment-webhook.ts"
       ],
       "test_case_ids": [
         "TC-PAY-CFM-001-001",
         "TC-REL-PAY-017-006",
         "TC-PAY-CFM-015-001",
-        "TC-SEC-DB-001-019"
+        "TC-SEC-DB-001-019",
+        "TC-PAY-CFM-015-002"
       ],
       "notes": "PR-L1-4b confirmEntryPurchase (SPEC-110 section 32.1; UCR-150-011, UCR-070-004; plan 20261226-l1-4b-confirm-entry-purchase v2)"
     },
@@ -12966,6 +12994,41 @@
       "code_paths": ["apps/api/src/api/routes/self-tickets.ts"],
       "test_case_ids": ["TC-OBS-SEC-010-012"],
       "notes": "implementation mapping only: PR-L1-5c, the Entry QR of the signed-in owner (API-TKT-003, UCR-110-035); G8 not executed"
+    },
+    {
+      "rule_id": "INF-PRV-005",
+      "code_paths": ["packages/config/src/index.ts"],
+      "test_case_ids": ["TC-INF-PRV-005-001", "TC-SEC-KEY-006-003", "TC-DEV-SEC-004-021"],
+      "notes": "PR-L1-4c-1: STRIPE_WEBHOOK_SECRET_PREVIOUS is read by the API only; unset or empty is no rotation overlap, the same value as the current secret is a startup failure; the route is not mounted yet"
+    },
+    {
+      "rule_id": "REL-PAY-018",
+      "code_paths": [
+        "packages/providers/stripe/src/index.ts",
+        "packages/providers/stripe/src/checkout-payment.ts",
+        "packages/application/src/payment-webhook.ts"
+      ],
+      "test_case_ids": ["TC-PAY-CFM-015-002"],
+      "notes": "PR-L1-4c-1: the lookup returns a differing mode, amount, currency or correlation value as it is; the judgement and the Case are PR-L1-4c-2"
+    },
+    {
+      "rule_id": "REL-PAY-019",
+      "code_paths": [
+        "packages/providers/stripe/src/index.ts",
+        "packages/providers/stripe/src/checkout-payment.ts",
+        "packages/application/src/payment-webhook.ts"
+      ],
+      "test_case_ids": ["TC-PAY-CFM-015-002"],
+      "notes": "PR-L1-4c-1: the read-only retrieve with the PaymentIntent and Charge expanded; its place in the processing is PR-L1-4c-2"
+    },
+    {
+      "rule_id": "OBS-WHK-005",
+      "code_paths": [
+        "packages/providers/stripe/src/index.ts",
+        "packages/observability/src/index.ts"
+      ],
+      "test_case_ids": ["TC-OBS-WHK-005-001", "TC-OBS-WHK-005-002"],
+      "notes": "PR-L1-4c-1: signature_secret_slot on the refusals after verification; the webhook.stripe.* records are PR-L1-4c-3"
     }
   ]
 }

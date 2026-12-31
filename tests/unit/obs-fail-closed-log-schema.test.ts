@@ -299,3 +299,51 @@ describe("TC-OBS-SEC-011-001 operation_id of security.fail_closed.triggered (OBS
     accept(base as unknown as LogEvent);
   });
 });
+
+// PR-L1-4c-1: SPEC-160 §30 / OBS-WHK-005 adds signature_secret_slot (CURRENT|PREVIOUS) to the allowlist. It belongs to
+// this event and to webhook.stripe.*; the latter gets its fields with the route (PR-L1-4c-3), so only events outside
+// the Webhook are asserted as refusing it.
+describe("TC-OBS-WHK-005-002 signature_secret_slot in the log schema (OBS-WHK-005, TST-OBS-001)", () => {
+  const refusal = (extra: Record<string, unknown>) =>
+    failClosed({
+      operation_id: "API-WHK-001",
+      control_category: "webhook_signature",
+      error_code: "STRIPE_MODE_MISMATCH",
+      result: "REJECTED",
+      ...extra,
+    });
+
+  it.each(["CURRENT", "PREVIOUS"])(
+    "TC-OBS-WHK-005-002 %s is written on security.fail_closed.triggered",
+    (slot) => {
+      expect(accept(refusal({ signature_secret_slot: slot }))).toMatchObject({
+        signature_secret_slot: slot,
+      });
+    },
+  );
+
+  it.each(["current", "previous", "BOTH", "", "CURRENT "])(
+    "TC-OBS-WHK-005-002 the value %j is refused",
+    (value) => {
+      accept(refusal({ signature_secret_slot: "CURRENT" }));
+      reject(refusal({ signature_secret_slot: value }));
+    },
+  );
+
+  it.each(Object.keys(OTHER_EVENTS))(
+    "TC-OBS-WHK-005-002 signature_secret_slot is refused on %s",
+    (eventName) => {
+      const base = OTHER_EVENTS[eventName] as Record<string, unknown>;
+      accept(refusal({ signature_secret_slot: "CURRENT" }));
+      accept(base as unknown as LogEvent);
+      reject({ ...base, signature_secret_slot: "CURRENT" });
+      reject({ ...base, signature_secret_slot: "PREVIOUS" });
+    },
+  );
+
+  it("TC-OBS-WHK-005-002 signature_secret_slot is refused on a fail-closed record of another control", () => {
+    const other = refusal({ control_category: "rate_limit" });
+    accept(other);
+    reject({ ...other, signature_secret_slot: "CURRENT" });
+  });
+});

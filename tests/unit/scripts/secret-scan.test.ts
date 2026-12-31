@@ -104,6 +104,15 @@ describe("TC-DEV-SEC-004-003 credential formats are findings (DEV-SEC-004, TST-D
     expect(result.output).not.toContain("AbCdEfGh12345678");
   });
 
+  it("TC-DEV-SEC-004-021 env-secret: an assignment of STRIPE_WEBHOOK_SECRET_PREVIOUS is found like the current secret, and an empty one is fine [DEV-SEC-004] [INF-PRV-005]", () => {
+    const value = ["AbCdEfGh", "12345678"].join("");
+    const assignment = ["STRIPE_WEBHOOK_SECRET_PREVIOUS", value].join("=");
+    const result = scan(withScan({ ".env.local": `${assignment}\n` }));
+    expectFinding(result, "env-secret", ".env.local");
+    expect(result.output).not.toContain(value);
+    expectNoFinding(scan(withScan({ ".env.example": "STRIPE_WEBHOOK_SECRET_PREVIOUS=\n" })));
+  });
+
   it("env-secret: empty, <placeholder> and ${VAR} values in an env example are fine", () => {
     expectNoFinding(
       scan(withScan({ ".env.example": "STRIPE_SECRET_KEY=\nRESEND_API_KEY=<set-in-vault>\n" })),
