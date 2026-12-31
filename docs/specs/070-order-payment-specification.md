@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-070
 title: Order and Payment Specification
-version: 2.8.0
+version: 2.9.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -693,6 +693,8 @@ Refund関連Eventはsignature verificationとEvent idempotencyを通常Webhook�
 - `refund.updated`: Refundの現在status、provider reference等を同期する。
 - `refund.failed`: Refund Recordを `FAILED` とし、Financial Refund未成立として扱う。
 
+3種のどのEventでも、EventのRefund IDがどのRefund Recordにも対応しない場合のWebhook Receiptの結果と、変えないものは `SPEC-150` `REL-WHK-011` に従う（`UCR-150-013`）。
+
 **PAY-RFD-006:** Stripe Eventだけで対象Entitlementを推測して取消しない。Refund Record → Order → Domain EntitlementのServer-side relationを解決する。
 
 ## 41. RefundとEntitlement cancellation
@@ -1015,6 +1017,8 @@ CSRF / CORS / CSP / rate limit / secret rotation / key management等の詳細は
 `SPEC-150` `UCR-150-011`（Business Confirmation transactionの前提とConsistency Review Case）を、v2.7.0 で §19 `PAY-WHK-017` へ反映した。§19 の11・12は、transactionの前ではなく、確定のtransactionがlockの後に `SPEC-150` `REL-PAY-017` で確かめる（Pull Request #173 のレビューを受けて、§19 の「すべて検証できるまでBusiness Confirmationへ進めない」と、transactionの中でCaseを記録する規則の順序を合わせた）。要求・理由・検討した別案は `SPEC-150` §67 に記録した。
 
 `SPEC-150` `UCR-150-012`（Webhookで確定しない分岐のCase・Receipt・Order）を、v2.8.0 で §10（3のcorrelationの値を必須にした。`PAY-CHK-005`）、§18 `PAY-WHK-013`、§19（4・6・7の扱い、冒頭と `PAY-WHK-017` に4のうちOrderのPurposeをtransactionの前の検証の例外とすること、`PAY-WHK-015`）、§20（`PREPARED` の扱い、`REVIEW_REQUIRED` の箇条、矛盾の定義）へ反映した。Order State、Event setは変えない。`PAY-CFM-015` の一時失敗は、`REL-PAY-018` の表の `condition` が同時に成り立つ場合に表を優先する例外を加えたほかは変えない。要求・理由・検討した別案は `SPEC-150` §67 に記録した。
+
+`SPEC-150` `UCR-150-013`（Refund Recordに対応しない `refund.*` のEvent）を、v2.9.0 で §40 へ反映した。Order State、Refund State、Event setは変えない。要求・理由・検討した別案は `SPEC-150` §67 に記録した。
 
 `SPEC-140` `UCR-140-005`（署名検証の成功の後の拒否）を、v2.5.0 で §17.1 手順3、§19 の2、`PAY-WHK-015`、§54 項目34へ反映した。`livemode` の不一致は §17.1 手順3でReceiptを作らずに拒否し、Reviewへ送らない。amount / currency / correlationの不一致のReviewは変えない。要求・理由・検討した別案は `SPEC-140` §101.11 に記録した。
 
