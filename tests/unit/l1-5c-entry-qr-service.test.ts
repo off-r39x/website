@@ -268,9 +268,33 @@ describe("TC-API-003-227 an issue whose COMMIT result is unknown is read back on
       [{ state: "CANCELED" as const }, STATE_CONFLICT],
       [{ checkedIn: true }, CHECKIN],
     ] as const) {
-      const store = unknown((s) => Object.assign(s.ticket(), change));
-      expect(redact((await read(store)).answer)).toEqual(expected);
-      expect(store.sequence).toEqual(["read", "provision", "read"]);
+      // The ACTIVE Token stays on a Ticket that became terminal (DB-TQR-004): it is not a reason to answer it.
+      for (const token of [null, sealedToken(keyringV1()).row]) {
+        const store = unknown((s) => Object.assign(s.ticket(), change, { token }));
+        expect(redact((await read(store)).answer)).toEqual(expected);
+        expect(store.sequence).toEqual(["read", "provision", "read"]);
+      }
+    }
+  });
+
+  it("TC-API-003-227 the read back no longer finds the owner's Ticket: RESOURCE_NOT_FOUND and no second issue", async () => {
+    const store = unknown((s) => s.queue("read", { kind: "not_found" }));
+    expect(redact((await read(store)).answer)).toEqual(NOT_FOUND);
+    expect(store.sequence).toEqual(["read", "provision", "read"]);
+  });
+
+  it("TC-API-003-227 the Token read back, or the winner's, has a key version that is not allowed: TEMPORARY_UNAVAILABLE as a key refusal, no Case and no second issue", async () => {
+    for (const commitUnknown of [true, false]) {
+      const store = createRecordingQrStore();
+      if (commitUnknown) store.queue("provision", { kind: "commit_unknown" });
+      store.before("provision", () => {
+        store.ticket().token = { ...sealedToken(keyringV1()).row, protectionKeyVersion: 9 };
+      });
+      const { answer, provisioned } = await read(store);
+      expect(redact(answer)).toEqual(KEY_REFUSED);
+      expect(provisioned).toBe(false);
+      expect(store.cases).toEqual([]);
+      expect(store.sequence.filter((name) => name === "provision")).toHaveLength(1);
     }
   });
 });
