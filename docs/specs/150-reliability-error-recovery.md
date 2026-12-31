@@ -654,6 +654,8 @@ Stripe / ZeptoMail共通:
 
 **REL-TQR-001:** QR初回provisionのparallel requestはactive-token partial uniqueをauthorityとし、winnerだけが新Tokenを作成する。loserはexisting Active Tokenを再読込して返す。
 
+Entry Ticketのloserは、再読込したTokenを、そのときのOwner・OrderのState・Ticket State・Check-inとTokenの復元可否を `SPEC-110` §33 `API-TKT-003` の順に判定してから返す（`UCR-110-035`）。
+
 **REL-TQR-002:** QR display response loss後のretryはexisting Active Tokenを復号して同じQR payloadを返す。response lossだけを理由にrotationしない。
 
 **REL-TQR-003:** Ticket-specific rotationはTicket rowをlockし、existing Active Token revoke + new Token作成を正規transactionで行う。commit後response lossではretryがcurrent Active Tokenを返し、2回目のrotationを自動実行しない。
@@ -1610,7 +1612,7 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 ### UCR-110-035（SPEC-110起票）
 
 - **Status:** `INCORPORATED`（本改訂 v3.4.0。プロジェクト所有者の決定、2026-12-31）。
-- 対象: §29（`REL-TQR-003` の注記）、§30（`REL-TQR-007` の注記）、§31（`REL-TQR-010` の注記）、§43、§44（`REL-REC-023`）、§66。
+- 対象: §29（`REL-TQR-001`・`REL-TQR-003` の注記）、§30（`REL-TQR-007` の注記）、§31（`REL-TQR-010` の注記）、§43、§44（`REL-REC-023`）、§66。
 - 内容: `API-TKT-003` で保存したQR Tokenを復元できない場合のCaseの `dedupe_key`・対象FK・`details`・post-verificationを定め、要求の経路と §42 の照合の分担を明記した。Entry Ticketだけを対象とし、Karaoke TicketのCaseは未定として残した。Caseの記録とrotationは、INSERTのFK検査とrotationの `FOR UPDATE` で直列化する（Pull Request #222 のレビュー）。新しいreason codeは追加していない。
 - 残作業: `TQR_CHECKIN_STATE_INCONSISTENT`・`TQR_KEY_MIGRATION_FAILED`・`SECURITY_KEY_VERSION_INCONSISTENT` の `dedupe_key` は、§42 の照合を実装するときに定める（`UCR-150-004`）。同じときに、(1) key migration（`REL-TQR-006`）が読取りを許可したkey versionの行を復号できない場合のreason（`TQR_TOKEN_CORRELATION_INCONSISTENT` と `TQR_KEY_MIGRATION_FAILED` のどちらか）と、(2) 行のkey versionが読取りを許可したversionより新しい場合（設定を戻した場合）を「QR key-version migration incomplete」の照合の対象に含めることを、明記する。
 

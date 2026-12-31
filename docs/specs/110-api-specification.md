@@ -1306,15 +1306,15 @@ Capability `tickets.self.read`。owner-safe Ticket lookup。
 
 判定は次の順とし、先に当たったものを返す。errorの `details` は、2・3・4では `null` とする。
 
-1. Ticketのowner-safeな取得（404）と、その後のRate Limitの段階3（§24.1、`API-RLC-007`。参照は `ticket_ref`）。段階3の後に、Owner・OrderのState・Ticket State・Check-inを現在の値で読み直す。
+1. Ticketのowner-safeな取得（404）と、その後のRate Limitの段階3（§24.1、`API-RLC-007`。参照は `ticket_ref`）。段階3の後に、Owner・OrderのState・Ticket State・Check-in・Active QR Tokenを1つの文で、現在の値で読み直す。
 2. Ticket Stateが `USED` / `CANCELED` / `EXPIRED`: `409 STATE_CONFLICT`。Active QR Tokenが残っていても返さない（`TQR-DSP-005`）。終端のStateとCheck-inの不整合（`USED` でCheck-inがない等）でも同じとする。
 3. Ticket Stateが `VALID` でCheck-inがある（`SPEC-080` §43）: QRを返さず、発行もせず、`409 CONSISTENCY_REVIEW_REQUIRED` とする。Stateを変えず、Caseを作らない。追跡（`TQR-REC-005`）は `API-TKT-002` と同じく、Check-inの経路（`TQR-OUT-005`、`TQR-REC-006`）と `SPEC-150` §42 の照合（`REL-TQR-010`）が行う。観測は `SPEC-160` §26 の `ticket.consistency_check.completed`（`failure_class=CONSISTENCY_FAILURE`）で行う。
 4. Active QR Tokenがあり、それを復元できない: 新しいTokenを発行せず（`REL-TQR-007`）、次のとおりとする。どちらも `SPEC-160` §22.2 の `security.fail_closed.triggered`（`control_category=qr_key`。`failure_class` は `SPEC-150` §30）を出す。
    - 読取りを許可したkey version（`SPEC-150` `REL-TQR-005`）の行で、AEADの認証に失敗した、保護された材料の形が正しくない、または復元したpayloadのlookup digestが行の値と一致しない: `SPEC-150` `REL-REC-023` のCaseをcommitしてから `409 CONSISTENCY_REVIEW_REQUIRED`。
    - 行のkey versionが、読取りを許可したversionにない: 鍵の設定またはkey migrationの未完了であり、Ticketの不整合と断定しない。`503 TEMPORARY_UNAVAILABLE` とし、Caseを作らない。追跡は `SPEC-150` §42 の「QR key-version migration incomplete」の照合が行う。
    - Caseを記録するtransactionで読み直した結果（INSERTの前と後のどちらでも）、起票しなかった場合（`REL-REC-023`）は、その読み直した値で1回だけ、次の順に答える。対象でなくなっていれば `404`、Ticketが2・3の状態になっていれば2・3の応答、Active QR Tokenがなくなっていれば `503 DATABASE_TEMPORARY_FAILURE`（再要求が1からやり直す）、key versionが許可したversionになければ上と同じ `503 TEMPORARY_UNAVAILABLE`、復元できればそのpayloadを返す。
-5. Active QR Tokenがなければ発行する。同時に発行した要求はすべて同じTokenを返す。発行のtransactionの中でTicketが2・3の状態に変わったと分かれば、発行をrollbackして2・3の応答を返す。競合に負けたのに既存のActive QR Tokenを読めない場合（その間に失効した場合）は、新しいtransactionで1回だけやり直し、それでもなければ `503 DATABASE_TEMPORARY_FAILURE` とする。
-6. 乱数源の失敗で発行できない場合は、何も書かず `503 TEMPORARY_UNAVAILABLE` とする（`TQR-TOK-011`。OrderとTicketを変えない）。DBの一時失敗は §50・§51 に従い `503 DATABASE_TEMPORARY_FAILURE` とする。発行の `COMMIT` の結果が不明な場合は、新しい接続でActive QR Tokenを読み直し、あればそれを返し、なければ、または読めなければ `503 DATABASE_TEMPORARY_FAILURE` とする（再要求は同じBusiness Causeで収束する。`SPEC-150` `REL-DB-006`〜`008`）。
+5. Active QR Tokenがなければ発行する。同時に発行した要求は同じTokenへ収束する。発行のtransactionの中で、INSERTの後に（競合に負けて何も書かなかった場合と、やり直した場合を含む）、Owner・OrderのState・Ticket State・Check-in・Active QR Tokenを別の1つの文で読み直し、その値に1〜4と同じ順の判定を当てはめる。対象でなくなっていれば `404`、Ticketが2・3の状態なら2・3の応答とし、自分のINSERTがあればrollbackする。どちらでもなければ、読み直したTokenを4で検査し、復元できればそのpayloadを返す。競合に負けたのにActive QR Tokenを読めない場合（その間に失効した場合）は、新しいtransactionで1回だけやり直し、それでもなければ `503 DATABASE_TEMPORARY_FAILURE` とする。
+6. 乱数源の失敗で発行できない場合は、何も書かず `503 TEMPORARY_UNAVAILABLE` とする（`TQR-TOK-011`。OrderとTicketを変えない）。DBの一時失敗は §50・§51 に従い `503 DATABASE_TEMPORARY_FAILURE` とする。発行の `COMMIT` の結果が不明な場合は、新しい接続でOwner・OrderのState・Ticket State・Check-in・Active QR Tokenを1つの文で1回だけ読み直し、その現在の値に1〜4と同じ順の判定を当てはめる（Rate Limitの段階3は数え直さない）。対象でなくなっていれば `404`、Ticketが2・3の状態なら2・3の応答（`COMMIT` の後にCheck-inが成立しても、Active QR Tokenは残りうる。`TQR-DSP-005`）、Active QR Tokenを復元できない、またはkey versionが許可したversionになければ4の応答とし、どれにも当たらなければそのTokenを返す。Active QR Tokenがなければ、または読めなければ、同じ要求の中で発行をやり直さず `503 DATABASE_TEMPORARY_FAILURE` とする（再要求は同じBusiness Causeで収束する。`SPEC-150` `REL-DB-006`〜`008`）。
 
 payloadは、Tokenがcommitされていることを確かめた後にだけ返す。応答にkey version、digest、Internal ID、Check-inの情報を含めない（§55）。
 
@@ -3555,7 +3555,7 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
   4. 2・3とも新しいTokenを発行せず、`security.fail_closed.triggered`（`qr_key`）を出す。
   5. 404の対象、query parameter、`details`、時刻由来のexpiration、Capability、cache headerを `API-TKT-001`・`002` とそろえ、判定の順と `COMMIT` の結果が不明な場合を定める。
   6. `SPEC-140` `SEC-API-021` に、本Operationの初回発行と2のCaseの記録だけを例外として加える。
-- 決定の範囲: プロジェクト所有者が選択肢から決めたのは1・3・6であり、2は `REL-TQR-007` が求めるReviewの、4は既存の規則（`REL-TQR-007`・`OBS-TQR-005`）の、5は `UCR-110-034` と既存の規則（`REL-DB-006`〜`008`）の当てはめである。
+- 決定の範囲: プロジェクト所有者が選択肢から決めたのは1・3・6であり、2は `REL-TQR-007` が求めるReviewの、4は既存の規則（`REL-TQR-007`・`OBS-TQR-005`）の、5は `UCR-110-034` と既存の規則（`REL-DB-006`〜`008`）の当てはめである。5のうち、`COMMIT` の結果が不明な場合の読み直しと競合に負けて読んだTokenにも1〜4の判定を当てはめることは、Pull Request #222 のレビューを受けて明記した。
 - 理由: (1) Check-inがあるTicketのQRは受付で成立せず（`TQR-REC-006`）、`SPEC-050` §18.6 はそのTicketのQR Actionを無効にする。同じ性質のKaraokeの不整合は「有効QRを返さず」とする（`TQR-DSP-007`）。(2) Caseを作る経路を照合とCheck-inに限ると、二重の起票が起きず、そのreasonの `dedupe_key` を1か所で定められる。(3) 許可していないversionは、鍵の設定を直すかkey migrationを終えれば、行を変えずに直る。Ticketごとの不整合として起票すると、設定の誤り1つで表示したTicketの数だけCaseができる。
 - 検討した別案:
   - `VALID` でCheck-inがあってもQRを返す案: 受付で必ず拒否されるQRを「利用可能」として渡すため不採用。
