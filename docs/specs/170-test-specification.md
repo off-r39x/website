@@ -1537,7 +1537,8 @@ Stripe Webhookのevent（`SPEC-160` §30.2 `OBS-WHK-006`〜`008`、`UCR-160-009`
 - event固有の項目を他のevent（`webhook.stripe.rejection_aggregate` を含む）で出力しようとすると拒否し、`webhook_event_type` は購読しないtypeを `UNSUBSCRIBED` とする
 - 金額・通貨の4項目は `SESSION_AMOUNT_MISMATCH`・`SESSION_CURRENCY_MISMATCH` のときだけ出る
 - raw body、署名、Secret、URL、metadataの値、顧客の氏名・Email・住所・カード情報が出ない
-- hard deadlineで応答した後に `REVIEW_REQUIRED` がcommitした場合と、そのCOMMITの成否が不明でその後も確かめられない場合も、`correlation_failed` が1件出る。成立していなかったと確かめて `FAILED_RETRYABLE` を保存した場合は出ない
+- `correlation_failed` の対象（`PAYMENT_BINDING_UNRESOLVED`・`REFUND_RECORD_UNRESOLVED`・`SESSION_CORRELATION_MISMATCH`）では、hard deadlineで応答した後に `REVIEW_REQUIRED` がcommitした場合と、そのCOMMITの成否が不明でその後も確かめられない場合も、`correlation_failed` が1件出る。成立していなかったと確かめて `FAILED_RETRYABLE` を保存した場合は出ない
+- それ以外の理由で `REVIEW_REQUIRED` になる場合（`SESSION_AMOUNT_MISMATCH`・`SESSION_CURRENCY_MISMATCH`・`BINDING_NOT_ACTIVE` など）と、Payment Bindingのない `checkout.session.expired`（`IGNORED`）では、どの時点でcommitしても `correlation_failed` が出ない
 - metricの `result` labelが `OBS-WHK-008` の集合の値だけで、1つのrequestを1回だけ数える
 
 ## 56. Correlation
