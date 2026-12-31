@@ -1312,7 +1312,7 @@ Capability `tickets.self.read`。owner-safe Ticket lookup。
 4. Active QR Tokenがあり、それを復元できない: 新しいTokenを発行せず（`REL-TQR-007`）、次のとおりとする。どちらも `SPEC-160` §22.2 の `security.fail_closed.triggered`（`control_category=qr_key`。`failure_class` は `SPEC-150` §30）を出す。
    - 読取りを許可したkey version（`SPEC-150` `REL-TQR-005`）の行で、AEADの認証に失敗した、保護された材料の形が正しくない、または復元したpayloadのlookup digestが行の値と一致しない: `SPEC-150` `REL-REC-023` のCaseをcommitしてから `409 CONSISTENCY_REVIEW_REQUIRED`。
    - 行のkey versionが、読取りを許可したversionにない: 鍵の設定またはkey migrationの未完了であり、Ticketの不整合と断定しない。`503 TEMPORARY_UNAVAILABLE` とし、Caseを作らない。追跡は `SPEC-150` §42 の「QR key-version migration incomplete」の照合が行う。
-   - Caseを記録するtransactionで読み直した結果、起票しなかった場合（`REL-REC-023`）は、読み直した値で1回だけ、次の順に答える。対象でなくなっていれば `404`、Ticketが2・3の状態になっていれば2・3の応答、Active QR Tokenがなくなっていれば `503 DATABASE_TEMPORARY_FAILURE`（再要求が1からやり直す）、key versionが許可したversionになければ上と同じ `503 TEMPORARY_UNAVAILABLE`、復元できればそのpayloadを返す。
+   - Caseを記録するtransactionで読み直した結果（INSERTの前と後のどちらでも）、起票しなかった場合（`REL-REC-023`）は、その読み直した値で1回だけ、次の順に答える。対象でなくなっていれば `404`、Ticketが2・3の状態になっていれば2・3の応答、Active QR Tokenがなくなっていれば `503 DATABASE_TEMPORARY_FAILURE`（再要求が1からやり直す）、key versionが許可したversionになければ上と同じ `503 TEMPORARY_UNAVAILABLE`、復元できればそのpayloadを返す。
 5. Active QR Tokenがなければ発行する。同時に発行した要求はすべて同じTokenを返す。発行のtransactionの中でTicketが2・3の状態に変わったと分かれば、発行をrollbackして2・3の応答を返す。競合に負けたのに既存のActive QR Tokenを読めない場合（その間に失効した場合）は、新しいtransactionで1回だけやり直し、それでもなければ `503 DATABASE_TEMPORARY_FAILURE` とする。
 6. 乱数源の失敗で発行できない場合は、何も書かず `503 TEMPORARY_UNAVAILABLE` とする（`TQR-TOK-011`。OrderとTicketを変えない）。DBの一時失敗は §50・§51 に従い `503 DATABASE_TEMPORARY_FAILURE` とする。発行の `COMMIT` の結果が不明な場合は、新しい接続でActive QR Tokenを読み直し、あればそれを返し、なければ、または読めなければ `503 DATABASE_TEMPORARY_FAILURE` とする（再要求は同じBusiness Causeで収束する。`SPEC-150` `REL-DB-006`〜`008`）。
 
@@ -3546,11 +3546,11 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 ### UCR-110-035 — INCORPORATED
 
 - **Status:** `INCORPORATED`（本改訂 v2.46.0 で §33・§52・§61 へ反映。プロジェクト所有者の決定、2026-12-31、`SPEC-000` §8）。新しいerror code・State・Capability・Operation・DB列・reason codeは追加していない。現在の契約は本文を正とし、以下の要求はその経緯の記録である。
-- 対象: `SPEC-110` §33（`API-TKT-003`）、§52、§61、`SPEC-080` §16・§42・§43、`SPEC-150` §30・§43・§44（`REL-REC-023`）、`SPEC-100` §43・§48、`SPEC-050` §18.7、`SPEC-140` §35（`SEC-API-021`）、`SPEC-170` §35。
+- 対象: `SPEC-110` §33（`API-TKT-003`）、§52、§61、`SPEC-080` §16・§42・§43、`SPEC-150` §29〜§31・§43・§44（`REL-REC-023`）・§66、`SPEC-100` §43・§48、`SPEC-050` §18.7、`SPEC-140` §35（`SEC-API-021`）、`SPEC-170` §35。
 - 現在の仕様（改訂前）: `API-TKT-003` は `VALID` を前提とし、終端のStateを `409 STATE_CONFLICT` とするだけで、`VALID` でCheck-inがあるTicket（`UCR-110-034` が範囲外として残した事項）、保存したTokenを復元できない場合、404の対象、`details`、判定の順、`COMMIT` の結果が不明な場合を定めていなかった。`SPEC-080` §16 は `VALID` を「可」とし、同 §43 と `SPEC-050` §18.6 は `VALID` でCheck-inがある状態を不整合とし、読み方が一つに決まらなかった。`SPEC-150` `REL-TQR-007` はConsistency Reviewへ送ることを求めるが、`dedupe_key`・対象FK・`details` を定める規則がなかった。`SPEC-140` `SEC-API-021` は `GET` でのDomain mutationを例外なく禁じ、`SPEC-080` §15 の手順8と本書 §33 が定める表示時の初回発行と食い違っていた。
 - 要求する変更（決定）:
   1. `VALID` でCheck-inがあるTicketには、QRを返さず発行もせず `409 CONSISTENCY_REVIEW_REQUIRED` を返す。本OperationはCaseを作らない。
-  2. 読取りを許可したkey versionのTokenを復元できない場合は、`TQR_TOKEN_CORRELATION_INCONSISTENT` のCaseを `REL-REC-023` のkeyで作り、`409 CONSISTENCY_REVIEW_REQUIRED` を返す。
+  2. 読取りを許可したkey versionのTokenを復元できない場合は、`TQR_TOKEN_CORRELATION_INCONSISTENT` のCaseを `REL-REC-023` のkeyで作り、`409 CONSISTENCY_REVIEW_REQUIRED` を返す。Caseの記録の途中でrotationされたTokenについてCaseを残さないよう、INSERTの後にも読み直す（Pull Request #222 のレビュー）。
   3. 許可していないkey versionのTokenは、Caseを作らず `503 TEMPORARY_UNAVAILABLE` を返す。
   4. 2・3とも新しいTokenを発行せず、`security.fail_closed.triggered`（`qr_key`）を出す。
   5. 404の対象、query parameter、`details`、時刻由来のexpiration、Capability、cache headerを `API-TKT-001`・`002` とそろえ、判定の順と `COMMIT` の結果が不明な場合を定める。

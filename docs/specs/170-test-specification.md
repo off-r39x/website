@@ -1011,8 +1011,9 @@ Entry / Karaoke / Goodsそれぞれで次をTestする。
 - Entry QRの初回発行のparallel request -> Active Token 1件、全responseが同じpayload（`SPEC-150` `REL-TQR-001`）
 - `VALID` でEntry Check-inがあるTicketへQRを返さず、発行せず、Caseを作らない（`SPEC-110` `API-TKT-003`）
 - 発行のtransactionの間にTicketが終端になる、またはCheck-inがcommitされた場合に、発行をrollbackしてそのStateの応答を返す（`SPEC-110` `API-TKT-003`）
-- 復元できないTokenを読んだ後、Caseを記録する前に復元できるTokenへ替わった場合に、Caseを作らず、Ticketが `VALID` でCheck-inがないままならそのTokenのQRを、そうでなければそのStateの応答を返す（`SPEC-110` `API-TKT-003`、`REL-REC-023`）
-- 許可したkey versionのActive Tokenを復元できない -> 新しいTokenを発行せず、Caseが `SPEC-150` `REL-REC-023` のkeyで1件に収束。許可していないkey versionではCaseを作らずFail Closed
+- Entry Ticketの復元できないTokenを読んだ後、復元できるTokenへのrotationが次の各時点でcommitされた場合に、Caseが残らず（lifecycle eventも出ず）、Ticketが `VALID` でCheck-inがないままならそのTokenのQRを、そうでなければそのStateの応答を返す（`SPEC-110` `API-TKT-003`、`SPEC-150` `REL-REC-023`）: (a) Caseのtransactionの最初の読み直しより前、(b) 最初の読み直しの後でCaseのINSERTより前、(c) rotationがTicket rowをlockしている間にCaseのINSERTが始まり、FKの検査がその `COMMIT` を待った場合。同じkeyのCaseが既にある状態で (b) が起きた場合も同じ応答とし、既存Caseを変えず、`DEDUPE` のeventを出さない
+- CaseのINSERTの後に始まったrotationは、Caseの `COMMIT` まで待つ（`SPEC-150` `REL-TQR-003`、`REL-REC-023`）
+- Entry Ticketの、許可したkey versionのActive Tokenを復元できない -> 新しいTokenを発行せず、Caseが `SPEC-150` `REL-REC-023` のkeyで1件に収束。許可していないkey versionではCaseを作らずFail Closed
 - rotationでold active revoke + new active 1件
 - Admin responseへnew raw token非露出
 
