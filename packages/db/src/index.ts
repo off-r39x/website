@@ -244,3 +244,4 @@ export type {
   WebhookReceiptTakeover,
 } from "./transactions/webhook-receipts.ts";
 export { createWebhookReceiptRepository } from "./transactions/webhook-receipts.ts";
+export { createWebhookSettlementRepository } from "./transactions/webhook-settlement.ts";

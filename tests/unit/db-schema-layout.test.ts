@@ -128,6 +128,7 @@ const contract = JSON.parse(readFileSync(contractUrl, "utf8")) as SchemaContract
 // PR-L1-5b adds createOwnerTicketReadRepository, the reads of API-TKT-001 / 002 (UCR-110-034) (42 -> 43). This
 // expectation changes by the specification (new Operations), not by the implementation.
 // PR-L1-5c adds createOwnerTicketQrRepository, the Entry QR display of API-TKT-003 (UCR-110-035) (43 -> 44).
+// PR-L1-4c-2 adds createWebhookSettlementRepository, the settlement of a Stripe Checkout Event (API-WHK-001) (44 -> 45).
 const EXPECTED_ROOT_EXPORTS = [
   "BusinessProfileNotFoundError",
   "DatabaseUnavailableError",
@@ -158,6 +159,7 @@ const EXPECTED_ROOT_EXPORTS = [
   "createRoleAssignmentRepository",
   "createSponsorLogoAdminRepository",
   "createWebhookReceiptRepository",
+  "createWebhookSettlementRepository",
   "enqueueNotificationRequest",
   "insertAuditEvent",
   "installBaselineRoles",
@@ -233,13 +235,13 @@ describe("TC-DEV-DB-001-001 db package public surface", () => {
     expect(contract.schemas.map(([name]) => name)).toContain("app");
   });
 
-  it("TC-DEV-DB-001-001 @off-r39x/db root exports exactly the 44 runtime names", async () => {
+  it("TC-DEV-DB-001-001 @off-r39x/db root exports exactly the 45 runtime names", async () => {
     const rootModule = await import("@off-r39x/db");
 
     // (4) runtime exports only; type-only exports are erased and out of scope. Importing the
     // package must not open a connection: createDatabase is never called here.
     expect(Object.keys(rootModule).sort()).toEqual(EXPECTED_ROOT_EXPORTS);
-    expect(EXPECTED_ROOT_EXPORTS).toHaveLength(44);
+    expect(EXPECTED_ROOT_EXPORTS).toHaveLength(45);
     // The schema is intentionally not part of the root surface.
     expect(rootModule).not.toHaveProperty("businessProfiles");
     expect(rootModule).not.toHaveProperty("roleAssignments");
