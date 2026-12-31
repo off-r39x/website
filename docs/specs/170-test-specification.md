@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-170
 title: Test Specification
-version: 2.26.0
+version: 2.27.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -1035,6 +1035,15 @@ Entry / Karaoke両方で:
 - Karaoke time window just-before/exact/just-after
 - DB failure -> no partial `USED` or Check-in
 - consistency mismatch -> no second consume
+
+Entryでは、さらに次を確かめる（`UCR-080-001`）。
+
+- Entry受付期間の開始・終了のjust-before / exact / just-after（片方または両方が `NULL` の場合を含む）。期間の外は `OUTSIDE_CHECKIN_WINDOW` でTicketは `VALID` のまま（`SPEC-080` `TQR-CHK-017`〜`019`）
+- 成立1件につきAudit 1行。`ALREADY_USED` と認可後の拒否ではAuditを書かない。Audit insertの失敗でTicketは `VALID` のまま、Check-inは0件（`SPEC-160` §37）
+- 材料を復元できないTokenでも、lookup digestが一致すれば受付が成立する（`SPEC-080` §42）
+- `COMMIT` の応答だけが失われた場合の照合: 自分のCheck-inなら `CHECKED_IN`、別のCheck-inなら `ALREADY_USED`、確認できなければ一時障害（`SPEC-080` `TQR-OUT-008`）
+- Ticket StateとCheck-inの不整合の各 `condition` で、並行するscanでもCaseが1件に収束し、TicketとCheck-inが変わらない（`SPEC-150` `REL-REC-024`）
+- Staff Roleの失効が先にcommitされた場合は `AUTHORIZATION_DENIED` となり、Ticketが変わらない
 
 ---
 
@@ -2193,6 +2202,7 @@ SPEC-170に準拠したTest implementationは、少なくとも次をすべて�
 - `UCR-150-011`: `INCORPORATED`（`SPEC-150` `REL-PAY-017`・`REL-REC-021`・§43、`SPEC-070` §19 `PAY-WHK-017`、`SPEC-100` §43、`SPEC-110` §32 手順14・15・§32.1・`API-ADM-REC-004`・§61 Acceptance 71、本書 §32のTest。Test Case IDは実装のWork Planが §5 に従って割り当てる）
 - `UCR-150-012`: `INCORPORATED`（`SPEC-150` `REL-PAY-018`・`REL-PAY-019`・`REL-WHK-010`・`REL-REC-021`・`REL-REC-022`・§43、`SPEC-070` §10・§18・§19・§20、`SPEC-100` §43・§48、`SPEC-110` §32・§61 Acceptance 78、本書 §32のTest。Test Case IDは実装のWork Planが §5 に従って割り当てる）
 - `UCR-110-035`: `INCORPORATED`（`SPEC-110` §33 `API-TKT-003`・§61 Acceptance 79、`SPEC-080` §16・§42・§43、`SPEC-150` §30・§43・`REL-REC-023`、`SPEC-100` §43・§48、本書 §35のTest。Test Case IDは実装のWork Planが §5 に従って割り当てる）
+- `UCR-080-001`: `INCORPORATED`（`SPEC-080` §21・§23・§30・§31・§33・§42・§43、`SPEC-100` §26・§43・§47・§48、`SPEC-110` §37・§39・§51・§61 Acceptance 80、`SPEC-150` §30・§31・`REL-REC-024`、`SPEC-160` §37、本書 §36のTest。Test Case IDは実装のWork Planが §5 に従って割り当てる）
 - `UCR-070-004`: `INCORPORATED`（`SPEC-070` `PAY-CFM-015`・§42、`SPEC-100` `DB-PAY-008`、`SPEC-110` §32・§32.1・`API-ADM-REC-004`、本書 §32のTest。Test Case IDは実装のWork Planが §5 に従って割り当てる）
 - `UCR-150-008`〜`009`: `INCORPORATED`（`SPEC-150` `REL-PAY-014`・`REL-PAY-015`・`REL-REC-020`・§21.2・§42・§43、`SPEC-100` §43、本書 §50・§51のTest。Test Case IDは実装のWork Planが §5 に従って割り当てる）
 - `UCR-150-010`: `INCORPORATED`（`SPEC-150` `REL-PAY-016`・§11、`SPEC-110` §30 手順3と表、`SPEC-070` §6・§11・§25・§27・`PAY-FLR-003`・§30、`SPEC-160` `OBS-PAY-010`・§59 の74、本書 §17.1・§18・§32のTest（Payment Deadlineの前の `checkout.session.expired` の処理を含む）、§49のmirror。Test Case IDは実装のWork Planが §5 に従って割り当てる）

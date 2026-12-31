@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-100
 title: Database Design
-version: 2.19.0
+version: 2.20.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -1172,16 +1172,18 @@ Check-in rowはImmutable Business Event。UPDATE / DELETEをBusiness APIから�
 
 成功transaction:
 
-1. Ticket row `FOR UPDATE`。
-2. current state / expiry predicateを再評価。
+1. StaffのBusiness Profile（`FOR KEY SHARE`）とactiveなStaff Role Assignment（`FOR SHARE`）、Ticket row `FOR UPDATE` の順にlock。
+2. lockの後に、別の文（新しいsnapshot）でToken・Ticket State・Check-in・expiry predicate・Offeringの受付期間（`SPEC-080` `TQR-CHK-017`）を再評価。lockした文と同じ文で読んだCheck-inは、待つ前のsnapshotの値になりうるため使わない。
 3. `UPDATE entry_tickets SET state='USED' ... WHERE id=? AND state='VALID'`。
-4. 1 row更新できた場合だけCheck-in INSERT。
+4. 1 row更新できた場合だけ、Check-inと成功のAudit（`SPEC-160` §36.1）をINSERT。
 5. unique `entry_ticket_id` がsecondary defense。
 6. Commit。
 
-**DB-TQR-005:** Ticket updateまたはCheck-in insertのどちらかが失敗すればtransaction全体をrollbackする。
+**DB-TQR-005:** Ticket update、Check-in insert、Audit insertのどれかが失敗すればtransaction全体をrollbackする。
 
 **DB-TQR-006:** retryでTicketがUSEDの場合は既存Check-inをselectし、新しいrowを作らない。
+
+lockの前の読取りで、Tokenが `REVOKED`、Ticketが `USED` でCheck-inがある、またはTicketが `CANCELED`・`EXPIRED` でCheck-inがない場合は、lockせずにその結果を返してよい。どれも正規のOperationでは元に戻らない。`VALID` のTicketと、StateとCheck-inの不整合は、必ずlockの後の値で判定する（`UCR-080-001`）。
 
 Trace: `BR-CHK-001〜006`, `TQR-IDM-001〜011`, `DI-030-007`.
 
@@ -1757,7 +1759,9 @@ WHERE resolved_at IS NULL;
 
 Entry Ticketの `SPEC-150` `REL-TQR-007` のCase（Active QR Tokenを復元できない場合）は、対象FKにそのTicketの `entry_ticket_id` だけを使い、`details` は `{"condition": ...}` だけとする（`REL-REC-023`。値の一覧は同規則）。本書は列・CHECK・indexを追加しない。
 
-Trace: `BR-ORD-010`, `PAY-REC-*`, `TQR-REC-*`, `KRK-REC-*`, `REL-AUTH-005`, `REL-AUTH-009`, `REL-PAY-015`, `REL-PAY-017`, `REL-PAY-018`, `REL-PAY-019`, `REL-WHK-010`, `REL-TQR-007`, `REL-REC-016〜023`.
+Entry TicketのStateとCheck-inの不整合（`SPEC-150` `REL-TQR-010`）のCaseも、対象FKにそのTicketの `entry_ticket_id` だけを使い、`details` は `{"condition": ...}` だけとする（`REL-REC-024`。値の一覧は同規則）。本書は列・CHECK・indexを追加しない。
+
+Trace: `BR-ORD-010`, `PAY-REC-*`, `TQR-REC-*`, `KRK-REC-*`, `REL-AUTH-005`, `REL-AUTH-009`, `REL-PAY-015`, `REL-PAY-017`, `REL-PAY-018`, `REL-PAY-019`, `REL-WHK-010`, `REL-TQR-007`, `REL-TQR-010`, `REL-REC-016〜024`.
 
 ## 43.1 `app.idempotency_records`
 
@@ -1931,6 +1935,8 @@ Business Profile
   -> Check-in / Handoff
 ```
 
+業務Operationの認可のためにStaffのRole Assignmentを `FOR SHARE` でlockする場合は、Business Profileの後、他のresourceの前とする。
+
 Payment confirmationのように既存Orderがrootのoperationは:
 
 ```text
@@ -1964,7 +1970,8 @@ Entry／Goodsの全購入開始経路（単品互換APIを含む）は、Profile
 | Entry QR initial provisioning（`SPEC-110` `API-TKT-003`） | 明示のrow lockなし。Ticket `VALID`・Check-inなしを条件にしたconditional INSERT（FK検査がTicket rowへ `FOR KEY SHARE` を取り、Check-inの `FOR UPDATE` と直列化する）→ 別の1つの文でOwner・OrderのState・Ticket State・Check-in・Active Tokenを読み直し、対象でない、または `VALID` かつCheck-inなしでなければrollback | READ COMMITTED | `ux_qr_tokens_entry_active` をconflict targetに明示する。loserも同じ文の値で同じ判定を行い、`API-TKT-003` の4の検査（復元、key version）を通ったTokenだけを返す。`lookup_digest` の一意制約の競合は隠さず欠陥として扱う |
 | Entry QR復元不能のCaseの記録（`SPEC-150` `REL-REC-023`） | 明示のrow lockなし。Ticket State・Check-in・Active Tokenの読み直し → CaseのINSERT（FK検査がTicket rowへ `FOR KEY SHARE` を取り、QR Token rotationとCheck-inの `FOR UPDATE` と直列化する）→ 別の文で読み直し、起票の条件が成り立たなければINSERTを取り消す | READ COMMITTED | `ON CONFLICT (dedupe_key) DO NOTHING` に当たる文。既存Caseへ収束した場合はTicket rowをlockしない |
 | QR Token rotation（`SPEC-110` `API-ADM-TQR-001`） | Ticket `FOR UPDATE` → Active Tokenの失効 → 新しいTokenのINSERT | READ COMMITTED | active partial unique（`SPEC-150` `REL-TQR-003`） |
-| Entry Check-in | Entry Ticket `FOR UPDATE` | READ COMMITTED | Ticket unique Check-in; conditional VALID->USED |
+| Entry Check-in | StaffのBusiness Profile `FOR KEY SHARE` → Role Assignment `FOR SHARE` → Entry Ticket `FOR UPDATE` → 別の文で再評価（§26） | READ COMMITTED | Ticket unique Check-in; conditional VALID->USED。成功のAuditを同じtransactionでINSERT |
+| Entry TicketのStateとCheck-inの不整合のCaseの記録（`SPEC-150` `REL-REC-024`） | Entry Ticket `FOR UPDATE` → 別の文でState・Check-in・件数を読み直し → CaseのINSERT。Check-inの経路ではEntry Check-inと同じtransactionで行う | READ COMMITTED | `ON CONFLICT (dedupe_key) DO NOTHING` に当たる文。TicketとCheck-inを変えない |
 | Karaoke Check-in | Karaoke Ticket `FOR UPDATE` → Reservation row | READ COMMITTED | unique Check-in; time predicate; cancellation race serialized by Ticket lock |
 | Goods Handoff | Goods Order Item → Handoff `FOR UPDATE` | READ COMMITTED | one Handoff unique; PENDING conditional update |
 | Slot sales stop / edit | Slot `FOR UPDATE` | READ COMMITTED | current state rule + exclusion on time/scope edit |
@@ -2391,6 +2398,7 @@ Karaoke exclusionやactive Hold unique等を、既存違反を無視してapplic
 39. Transport Idempotency replay記録は `app.idempotency_records` に、`(principal_profile_id, operation_id, key_digest)` のUNIQUEで保存され、raw key・応答body・Checkout URL・個人情報を保存しない。記録のINSERTは業務更新と同じtransactionで、INSERT失敗時は全体をrollbackする。保持期間は24時間で、Business APIは行をDELETEしない。
 40. Profile relation不整合のConsistency Review Caseは `auth_subject` を対象として保存でき、`auth_subject` はreasonと組み合わせたCHECKで守られ、Business DBの外へ出ない。
 41. `DB-TIM-004` の対象の表の行は、すべてのUPDATE文で `updated_at` をmillisecondへ切り捨てた表記でも前値より必ず進め、`expected_updated_at` との照合はmillisecondへ切り捨てた値で行う。照合するOperationを含むartifactは、対象の表をその式で更新しない旧artifactが稼働しうる環境へdeployせず、その式で更新しないartifactへrollbackしない（`DB-TIM-004`）。
+42. Entry Check-inは、Ticketのlockの後に別の文で読み直した値で判定し、State更新・Check-in・成功のAuditを同じtransactionで確定する。並行するCheck-inでは1件だけが成立する。
 
 ---
 
@@ -2494,6 +2502,7 @@ Retry count、backoff、reconciliation、Review Case解消Runbookを定義する
 | UCR-070-001 | INCORPORATED | §32（Karaokeの `expires_at <= slot.usage_end - 10分`、`expires_at <= hold_expires_at`、Stripeの `created` とDBの時計のずれの検証 `created >= 現在時刻 - 5分`。列・CHECK・generated columnの式は変えない）。要求と理由は `SPEC-070` §55 |
 | UCR-110-020 | INCORPORATED | §43.1 `DB-IDM-002`、§48（`API-ORD-002` でProvider操作の前に記録を確定するtransactionの位置。列・CHECK・indexは変えない）。要求と理由は `SPEC-110` §66 |
 | UCR-110-035 | INCORPORATED | §43（QR Tokenを復元できない場合のCaseの対象FKと `details`。列・CHECK・indexは変えない）、§48（Entry QR初回発行、復元不能のCaseの記録、QR Token rotationのtransaction）。要求と理由は `SPEC-110` §66 |
+| UCR-080-001 | INCORPORATED | §26（Entry Check-inのlockの順、lockの後の再評価、Auditの同じtransaction）、§43（TicketとCheck-inの不整合のCaseの対象FKと `details`）、§47、§48、§67。列・CHECK・indexは変えない。要求と理由は `SPEC-080` §69 |
 | UCR-030-005 | INCORPORATED | §15.1〜§15.3・§17 の名称のCHECK（`DB-SAL-003`。`ck_entry_ticket_offerings_name`、`ck_karaoke_sales_configurations_name`、`ck_goods_name`、`ck_order_items_item_name_snapshot`）、§13.5 `DB-SEED-003` の販売設定の名称の検証（trim後の値の保存）。要求と理由は `SPEC-030` §28 |
 | UCR-030-006 | INCORPORATED | §9 `DB-MNY-003`（金額の上限のCHECK。`ck_entry_ticket_offerings_unit_amount_limit`、`ck_karaoke_sales_configurations_unit_amount_limit`、`ck_goods_unit_amount_limit`、`ck_order_items_unit_amount_limit`、`ck_order_items_line_total_amount_limit`、`ck_orders_total_amount_limit`）、§15.1〜§15.3・§16・§17の列の注記、§13.5 `DB-SEED-003` の販売設定の `unit_amount` の検証。要求と理由は `SPEC-030` §28 |
 | UCR-030-008 | INCORPORATED | §13.1 のEventの名称のCHECK（`ck_events_name_single_line`。CR・LFを含まない）、§13.5 `DB-SEED-003` のEventの名称の検証。要求と理由は `SPEC-030` §28 |
