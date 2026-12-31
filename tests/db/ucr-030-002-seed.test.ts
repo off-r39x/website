@@ -241,6 +241,14 @@ describe("TC-TST-SEED-003-036 a sales setting in another currency than the Event
     }
     expect(await snapshotSeededTables(admin)).toEqual(before);
   });
+
+  it("TC-TST-SEED-003-036 (6) a USD Karaoke Sales Configuration that exists beside JPY Offerings is read too: an input in JPY that creates a Goods is FAILED; no Goods, no Inventory", async () => {
+    const marker = newMarker();
+    await seedOfferingsOnly(marker);
+    await insertManualConfig("USD");
+    await expectRefused({ ...buildCompleteInitialDataInput({ marker }), karaoke: null });
+    expect(await everyCount()).toMatchObject({ goods: 0, inventory: 0 });
+  });
 });
 
 describe("TC-TST-SEED-003-037 (b) is not compared when there is nothing to compare or no sales setting to create, and the same currency is created (DB-SEED-003 (b), DB-SEED-001, TST-SEED-002 / 003, UCR-030-002)", () => {

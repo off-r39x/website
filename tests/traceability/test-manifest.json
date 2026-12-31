@@ -61883,7 +61883,8 @@
         "TC-TST-SEED-003-036 (2) a USD Karaoke Sales Configuration for an Event with JPY Offerings is FAILED; no Configuration, Scope or Slot",
         "TC-TST-SEED-003-036 (3) when the existing sales settings already have two currencies (JPY Offerings, a USD Goods), an input in JPY and an input in USD are both FAILED",
         "TC-TST-SEED-003-036 (4) the existing currencies are read once, after the advisory lock and the counts, without a row lock, and nothing is inserted",
-        "TC-TST-SEED-003-036 (5) the CLI exits with 2 and prints one FAILED line with INITIAL_DATA_INPUT_INVALID; no input value and no currency reaches stdout or stderr"
+        "TC-TST-SEED-003-036 (5) the CLI exits with 2 and prints one FAILED line with INITIAL_DATA_INPUT_INVALID; no input value and no currency reaches stdout or stderr",
+        "TC-TST-SEED-003-036 (6) a USD Karaoke Sales Configuration that exists beside JPY Offerings is read too: an input in JPY that creates a Goods is FAILED; no Goods, no Inventory"
       ],
       "expected_db_postconditions": [
         "TC-TST-SEED-003-036 a sales setting in another currency than the Event's existing ones is not created: FAILED, nothing written (DB-SEED-003 (b), DB-SEED-002, BR-SAL-009, TST-SEED-003 / 004, INF-SEED-004, INF-SEED-005, UCR-030-002)",
@@ -61891,7 +61892,8 @@
         "TC-TST-SEED-003-036 (2) a USD Karaoke Sales Configuration for an Event with JPY Offerings is FAILED; no Configuration, Scope or Slot",
         "TC-TST-SEED-003-036 (3) when the existing sales settings already have two currencies (JPY Offerings, a USD Goods), an input in JPY and an input in USD are both FAILED",
         "TC-TST-SEED-003-036 (4) the existing currencies are read once, after the advisory lock and the counts, without a row lock, and nothing is inserted",
-        "TC-TST-SEED-003-036 (5) the CLI exits with 2 and prints one FAILED line with INITIAL_DATA_INPUT_INVALID; no input value and no currency reaches stdout or stderr"
+        "TC-TST-SEED-003-036 (5) the CLI exits with 2 and prints one FAILED line with INITIAL_DATA_INPUT_INVALID; no input value and no currency reaches stdout or stderr",
+        "TC-TST-SEED-003-036 (6) a USD Karaoke Sales Configuration that exists beside JPY Offerings is read too: an input in JPY that creates a Goods is FAILED; no Goods, no Inventory"
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
@@ -61907,6 +61909,7 @@
         "DB-SEED-001",
         "TST-SEED-003",
         "TST-SEED-002",
+        "BR-SAL-009",
         "UCR-030-002"
       ],
       "system_invariant_ids": ["INV-010-09"],
