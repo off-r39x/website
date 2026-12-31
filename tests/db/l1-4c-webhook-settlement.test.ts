@@ -164,9 +164,10 @@ function expectIgnored({ outcome, before, after, own }: Settled) {
 }
 
 const deactivate = (order: ConfirmationOrder) =>
-  admin.query("UPDATE app.payment_bindings SET is_active = false WHERE id = $1::bigint", [
-    order.bindingId,
-  ]);
+  admin.query(
+    "UPDATE app.payment_bindings SET is_active = false, deactivated_at = now() WHERE id = $1::bigint",
+    [order.bindingId],
+  );
 
 describe("TC-REL-WHK-004-001 the conditional Receipt update of step 16 (REL-WHK-004, DB-PAY-005, PAY-IDM-003)", () => {
   const read = async (id: string) =>
