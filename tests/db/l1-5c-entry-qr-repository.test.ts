@@ -264,7 +264,9 @@ describe("TC-REL-DB-009-011 the repository turns a temporary failure into unavai
         const attempt = provision(ticket, fault.pool);
         if (temporary) expect(await attempt.run()).toEqual({ kind: "unavailable" });
         else await expect(attempt.run()).rejects.toMatchObject({ code });
-        expect(fault.fired()).toBeGreaterThan(0);
+        // Only a serialization failure is retried; a statement timeout or a lost connection is not (REL-DB-010).
+        if (code === "40001") expect(fault.fired()).toBeGreaterThan(1);
+        else expect(fault.fired()).toBe(1);
         expect(await tokenCounts(admin, ticket)).toEqual({ active: 0, revoked: 0 });
       });
   }

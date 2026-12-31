@@ -288,3 +288,24 @@ export const paymentConfirmationCaseInputSchema = z.strictObject({
   condition: z.enum(PAYMENT_CONFIRMATION_CONDITIONS),
 });
 export type PaymentConfirmationCaseInput = z.infer<typeof paymentConfirmationCaseInputSchema>;
+
+// SPEC-150 REL-TQR-007 / REL-REC-023 (UCR-110-035): the Case of an ACTIVE QR Token that cannot be reopened with an allowed
+// key version. It has its own input, apart from the generic one: the adapter builds the dedupe key
+// `r150:TQR_TOKEN_CORRELATION_INCONSISTENT:entry_ticket:<ticket_ref>:epoch-<n>` (a caller supplies no key, DB-XFN-004), the
+// only target is entry_ticket_id (SPEC-100 section 43), and details are {"condition": ...} only: no payload, material,
+// digest or key version (REL-REC-008, REL-TQR-011). The caller counts <n> (resolved Cases of the same reason and Ticket
+// plus one) in the statement that reads the Token again. The condition is not part of the key.
+export const QR_TOKEN_CORRELATION_CONDITIONS = [
+  "AEAD_AUTHENTICATION_FAILED",
+  "MALFORMED_ENVELOPE",
+  "LOOKUP_DIGEST_MISMATCH",
+] as const;
+export type QrTokenCorrelationCondition = (typeof QR_TOKEN_CORRELATION_CONDITIONS)[number];
+
+export const qrTokenCorrelationCaseInputSchema = z.strictObject({
+  entryTicketId,
+  ticketRef: lowerUuid,
+  epoch: authEpoch,
+  condition: z.enum(QR_TOKEN_CORRELATION_CONDITIONS),
+});
+export type QrTokenCorrelationCaseInput = z.input<typeof qrTokenCorrelationCaseInputSchema>;
