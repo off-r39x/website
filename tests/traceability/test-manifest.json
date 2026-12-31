@@ -59970,6 +59970,45 @@
       "critical": true
     },
     {
+      "test_case_id": "TC-REL-REC-023-004",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "REL-REC-023",
+        "REL-TQR-007",
+        "SPEC-110-33",
+        "SPEC-170-35"
+      ],
+      "system_invariant_ids": [
+        "INV-010-08"
+      ],
+      "api_operation_ids": [
+        "API-TKT-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Real PG17; createOwnerTicketQrRepository on app_api_runtime over verified TLS; synthetic keyring and data (tests/harness/db/owner-ticket-qr-*.ts); createApp with the in-memory rate limit and a stub Principal source naming a real Business Profile; a rotation or a check-in written by the setup identity, placed by a trigger barrier at the Case INSERT or by a FOR UPDATE on the Ticket row",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [
+        200,
+        409
+      ],
+      "expected_domain_postconditions": [
+        "A rotation committed before the second read answers 200 with the new QR; one that starts after the INSERT waits and the request answers 409; a check-in that comes first answers 409 STATE_CONFLICT"
+      ],
+      "expected_db_postconditions": [
+        "No Case for a rotation or check-in that comes first, an existing Case unchanged; one Case when the INSERT comes first"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "No lifecycle or fail-closed event when the new QR is answered; one OPEN when the Case is committed"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
       "test_case_id": "TC-TQR-TOK-011-001",
       "level": "Integration",
       "suite": "db",

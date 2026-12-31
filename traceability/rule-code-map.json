@@ -12749,6 +12749,7 @@
         "TC-REL-REC-023-001",
         "TC-REL-REC-023-002",
         "TC-REL-REC-023-003",
+        "TC-REL-REC-023-004",
         "TC-TQR-TOK-011-001",
         "TC-TQR-TOK-013-002",
         "TC-TQR-TOK-014-001",
@@ -12895,6 +12896,7 @@
         "TC-REL-TQR-007-001",
         "TC-REL-TQR-007-002",
         "TC-REL-REC-023-003",
+        "TC-REL-REC-023-004",
         "TC-API-003-224",
         "TC-API-003-227",
         "TC-SEC-QR-010-001",
@@ -12928,6 +12930,7 @@
         "TC-REL-REC-023-001",
         "TC-REL-REC-023-002",
         "TC-REL-REC-023-003",
+        "TC-REL-REC-023-004",
         "TC-API-003-227",
         "TC-OBS-REC-005-004",
         "TC-REVIEW-PORT-007"

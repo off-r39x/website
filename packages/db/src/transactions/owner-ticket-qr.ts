@@ -9,6 +9,9 @@
 //     the winner's Token in a SEPARATE statement (the snapshot of its INSERT does not contain it).
 //   - A Check-in: the foreign key check of the INSERT takes FOR KEY SHARE on the Ticket and waits for the Check-in's FOR
 //     UPDATE; the separate statement then sees the new State, and the INSERT is rolled back to its savepoint.
+//   - A rotation during the recording of a Case: the foreign key check of the Case INSERT takes the same FOR KEY SHARE and
+//     waits for the rotation's FOR UPDATE (REL-TQR-003); the separate statement then reads the new Token, and the INSERT is
+//     rolled back to its savepoint. A rotation that starts after the INSERT waits for the COMMIT of the Case.
 //   - uq_qr_tokens_lookup_digest is not a conflict target: that 23505 is a defect and is thrown.
 // Nothing here changes a Ticket, or revokes or re-encrypts a Token. No reference, digest or material is logged.
 
@@ -246,34 +249,51 @@ export function createOwnerTicketQrRepository(pool: Pool) {
     },
 
     /**
-     * REL-REC-023: reads the ACTIVE Token and the epoch again in one statement and opens the Case only when `inspect`
-     * still names a condition. `inspect` returns undefined for a Token that needs no Case.
+     * REL-REC-023: reads the ACTIVE Token and the epoch again in one statement, opens the Case when `inspect` still names a
+     * condition, and reads the Token once more after the INSERT: a Token rotated in between leaves no Case. `inspect`
+     * returns undefined for a Token that needs no Case.
      */
     async openQrTokenCorrelationCase(
       input: OwnerTicketQrInput & {
         inspect: (token: EntryQrTokenRow) => QrTokenCorrelationCondition | undefined;
       },
     ): Promise<QrTokenCorrelationReview> {
-      return run(CASE_QUERY, async (client): Promise<QrTokenCorrelationReview> => {
-        const row = (
-          await client.query<QrRow & { ticket_ref: string; epoch: number }>(CASE_STATEMENT, [
-            input.ticketRef,
-            input.profileRef,
-          ])
-        ).rows[0];
+      // The condition of the Case, or the answer of a Ticket or Token that needs none.
+      const assess = (
+        row: QrRow | undefined,
+      ):
+        | { kind: "unreadable"; condition: QrTokenCorrelationCondition }
+        | Exclude<QrTokenCorrelationReview, { kind: "review" }> => {
         if (row === undefined) return { kind: "not_found" };
         const stopped = stoppingStateOf(row);
         if (stopped !== undefined) return stopped;
         const token = activeTokenOf(row);
         if (token === null) return { kind: "no_active_token" };
         const condition = input.inspect(token);
-        if (condition === undefined) return { kind: "recovered", token };
+        return condition === undefined
+          ? { kind: "recovered", token }
+          : { kind: "unreadable", condition };
+      };
+      return run(CASE_QUERY, async (client): Promise<QrTokenCorrelationReview> => {
+        const params = [input.ticketRef, input.profileRef];
+        const row = (
+          await client.query<QrRow & { ticket_ref: string; epoch: number }>(CASE_STATEMENT, params)
+        ).rows[0];
+        if (row === undefined) return { kind: "not_found" };
+        const before = assess(row);
+        if (before.kind !== "unreadable") return before;
+        await client.query("SAVEPOINT entry_qr_case");
         const opened = await openQrTokenCorrelationCase(client, {
           entryTicketId: BigInt(row.ticket_id),
           ticketRef: row.ticket_ref,
           epoch: row.epoch,
-          condition,
+          condition: before.condition,
         });
+        const after = assess((await client.query<QrRow>(READ_STATEMENT, params)).rows[0]);
+        if (after.kind !== "unreadable") {
+          await client.query("ROLLBACK TO SAVEPOINT entry_qr_case");
+          return after;
+        }
         // OBS-REC-005: a new Case is OPEN, or RECURRENCE from epoch 2 (REL-REC-013); a converged one is DEDUPE.
         const action =
           opened.status === "existing" ? "DEDUPE" : row.epoch >= 2 ? "RECURRENCE" : "OPEN";

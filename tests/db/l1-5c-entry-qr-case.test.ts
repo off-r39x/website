@@ -1,4 +1,4 @@
-// PR-L1-5c C1 (TC-REL-TQR-007-001, TC-REL-TQR-007-002, TC-REL-REC-023-001..003, G3/G4/G10, real PostgreSQL 17): an
+// PR-L1-5c C1 (TC-REL-TQR-007-001, TC-REL-TQR-007-002, TC-REL-REC-023-001..004, G3/G4/G10, real PostgreSQL 17): an
 // ACTIVE Token that cannot be restored (SPEC-150 REL-TQR-007, REL-REC-023, UCR-110-035; SPEC-110 §33 API-TKT-003 4;
 // SPEC-160 OBS-REC-004..008, OBS-SEC-010). From an HTTP request to the database: createApp with
 // createOwnerTicketQrRepository on the app_api_runtime role. Races are barriers PostgreSQL itself reports, never sleeps.
@@ -10,7 +10,12 @@ import { Client, type Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createOwnerTicketQrRepository } from "../../packages/db/src/index.ts";
 import { installSyntheticDirectory, prepareFoundationDatabase } from "../harness/db/foundation.ts";
-import { runtimePool, seedEvent, warmPool } from "../harness/db/order-release-fixtures.ts";
+import {
+  runtimePool,
+  seedEvent,
+  untilBlockedAny,
+  warmPool,
+} from "../harness/db/order-release-fixtures.ts";
 import { pastInstant, rewriteFingerprint } from "../harness/db/owner-order-fixtures.ts";
 import { seedEntryCheckin } from "../harness/db/owner-ticket-fixtures.ts";
 import { installInsertBarrier } from "../harness/db/owner-ticket-qr-faults.ts";
@@ -396,4 +401,133 @@ describe("TC-REL-REC-023-003 the Case transaction reads again: what changed sinc
       expect(await casesOf(admin, ticket)).toEqual([]);
       expect(eventsOf(lines, LIFECYCLE)).toEqual([]);
     });
+});
+
+describe("TC-REL-REC-023-004 a rotation that races the recording of the Case: the Token is read once more after the INSERT, and the foreign key check serializes the two (REL-REC-023, REL-TQR-007, SPEC-100 §48)", () => {
+  /** What a rotation writes (REL-TQR-003): the old Token revoked and a readable one issued. Returns the new hash. */
+  const rotate = async (client: Client, ticket: QrTicket) => {
+    await revokeActiveToken(client, ticket);
+    return (await seedEntryToken(client, ticket, keyring)).hash;
+  };
+  const lockTicket = (client: Client, ticket: QrTicket) =>
+    client.query("SELECT id FROM app.entry_tickets WHERE id = $1::bigint FOR UPDATE", [
+      ticket.id.toString(),
+    ]);
+  const withHolder = async (work: (holder: Client) => Promise<void>) => {
+    const holder = new Client({ connectionString: url });
+    await holder.connect();
+    try {
+      await work(holder);
+    } finally {
+      await holder.query("ROLLBACK").catch(() => undefined);
+      await holder.end();
+    }
+  };
+  const expectNewQr = (answer: QrAnswer, hash: string, lines: readonly string[]) => {
+    expect([answer.status, answer.hash]).toEqual([200, hash]);
+    expect(eventsOf(lines, LIFECYCLE)).toEqual([]);
+    expect(eventsOf(lines, FAIL_CLOSED)).toEqual([]);
+  };
+
+  it("TC-REL-REC-023-004 a rotation committed after the Case transaction read the Token and before its INSERT: 200 with the new QR, no Case and no event", async () => {
+    const ticket = await damagedTicket();
+    const lines: string[] = [];
+    const barrier = await installInsertBarrier(admin, "app.consistency_review_cases");
+    try {
+      await barrier.hold();
+      const pending = appFor(ticket, lines).get(ticket.ref);
+      await barrier.waiting(1);
+      const fresh = await rotate(admin, ticket);
+      await barrier.release();
+      expectNewQr(await pending, fresh, lines);
+      expect(await barrier.reached()).toBe(1);
+    } finally {
+      await barrier.remove();
+    }
+    expect(await casesOf(admin, ticket)).toEqual([]);
+    expect(await tokenCounts(admin, ticket)).toEqual({ active: 1, revoked: 1 });
+  });
+
+  it("TC-REL-REC-023-004 the same rotation when an unresolved Case exists: 200 with the new QR, and the Case is unchanged with no DEDUPE", async () => {
+    const ticket = await damagedTicket();
+    expectReview(await appFor(ticket).get(ticket.ref));
+    const cases = await casesOf(admin, ticket);
+    expect(cases).toHaveLength(1);
+    const lines: string[] = [];
+    const barrier = await installInsertBarrier(admin, "app.consistency_review_cases");
+    try {
+      await barrier.hold();
+      const pending = appFor(ticket, lines).get(ticket.ref);
+      await barrier.waiting(1);
+      const fresh = await rotate(admin, ticket);
+      await barrier.release();
+      expectNewQr(await pending, fresh, lines);
+    } finally {
+      await barrier.remove();
+    }
+    expect(await casesOf(admin, ticket)).toEqual(cases);
+  });
+
+  it("TC-REL-REC-023-004 a rotation that holds the Ticket row when the INSERT arrives: the INSERT waits for its COMMIT, then 200 with the new QR and no Case", async () => {
+    const ticket = await damagedTicket();
+    const lines: string[] = [];
+    await withHolder(async (holder) => {
+      await holder.query("BEGIN");
+      await lockTicket(holder, ticket);
+      const fresh = await rotate(holder, ticket);
+      const pending = appFor(ticket, lines).get(ticket.ref);
+      await untilBlockedAny(admin, 1);
+      await holder.query("COMMIT");
+      expectNewQr(await pending, fresh, lines);
+    });
+    expect(await casesOf(admin, ticket)).toEqual([]);
+  });
+
+  it("TC-REL-REC-023-004 a rotation that starts after the INSERT waits for the COMMIT of the Case: 409 with one Case, and the next display shows the new QR", async () => {
+    const ticket = await damagedTicket();
+    const lines: string[] = [];
+    const barrier = await installInsertBarrier(admin, "app.consistency_review_cases", "AFTER");
+    try {
+      await withHolder(async (holder) => {
+        await barrier.hold();
+        const pending = appFor(ticket, lines).get(ticket.ref);
+        await barrier.waiting(1);
+        await holder.query("BEGIN");
+        const locked = lockTicket(holder, ticket);
+        // The request waits at the barrier and the rotation on the request's FOR KEY SHARE.
+        await untilBlockedAny(admin, 2);
+        await barrier.release();
+        expectReview(await pending);
+        await locked;
+        expect(await casesOf(admin, ticket)).toHaveLength(1);
+        const fresh = await rotate(holder, ticket);
+        await holder.query("COMMIT");
+        expect(actionsOf(lines)).toEqual(["OPEN"]);
+        const later: string[] = [];
+        expectNewQr(await appFor(ticket, later).get(ticket.ref), fresh, later);
+      });
+    } finally {
+      await barrier.remove();
+    }
+    expect(await casesOf(admin, ticket)).toHaveLength(1);
+  });
+
+  it("TC-REL-REC-023-004 a check-in that holds the Ticket row and makes it USED: the INSERT waits, then 409 STATE_CONFLICT and no Case", async () => {
+    const ticket = await damagedTicket();
+    const lines: string[] = [];
+    await withHolder(async (holder) => {
+      await holder.query("BEGIN");
+      await lockTicket(holder, ticket);
+      await seedEntryCheckin(holder, ticket.ref, { checkedInAt: await pastInstant(admin, 1) });
+      await setTicketState(holder, ticket, "USED");
+      const pending = appFor(ticket, lines).get(ticket.ref);
+      await untilBlockedAny(admin, 1);
+      await holder.query("COMMIT");
+      const answer = await pending;
+      expect([answer.status, answer.code]).toEqual([409, "STATE_CONFLICT"]);
+      expect(answer.holdsPayload).toBe(false);
+    });
+    expect(await casesOf(admin, ticket)).toEqual([]);
+    expect(eventsOf(lines, LIFECYCLE)).toEqual([]);
+  });
 });
