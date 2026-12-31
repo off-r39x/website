@@ -1010,6 +1010,8 @@ Entry / Karaoke / Goodsそれぞれで次をTestする。
 - used/canceled/expired Ticketへactive QR提供しない
 - Entry QRの初回発行のparallel request -> Active Token 1件、全responseが同じpayload（`SPEC-150` `REL-TQR-001`）
 - `VALID` でEntry Check-inがあるTicketへQRを返さず、発行せず、Caseを作らない（`SPEC-110` `API-TKT-003`）
+- 発行のtransactionの間にTicketが終端になる、またはCheck-inがcommitされた場合に、発行をrollbackしてそのStateの応答を返す（`SPEC-110` `API-TKT-003`）
+- 復元できないTokenを読んだ後、Caseを記録する前に復元できるTokenへ替わった場合に、Caseを作らずそのTokenのQRを返す（`SPEC-110` `API-TKT-003`、`REL-REC-023`）
 - 許可したkey versionのActive Tokenを復元できない -> 新しいTokenを発行せず、Caseが `SPEC-150` `REL-REC-023` のkeyで1件に収束。許可していないkey versionではCaseを作らずFail Closed
 - rotationでold active revoke + new active 1件
 - Admin responseへnew raw token非露出
