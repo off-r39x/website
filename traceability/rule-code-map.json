@@ -4952,6 +4952,15 @@
       "notes": "Foundation audit repair; local synthetic evidence does not assert live-provider or release readiness"
     },
     {
+      "rule_id": "SEC-API-021",
+      "code_paths": [
+        "apps/api/src/api/services/owner-ticket-qr.ts",
+        "apps/api/src/api/routes/self-tickets.ts"
+      ],
+      "test_case_ids": ["TC-API-003-224"],
+      "notes": "implementation mapping only: PR-L1-5c, the exception of UCR-110-035 (the first issue and the Case of API-TKT-003 on GET / HEAD); G8 not executed"
+    },
+    {
       "rule_id": "SEC-API-022",
       "code_paths": [
         "apps/api/src/api/app.ts",

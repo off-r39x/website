@@ -104,6 +104,15 @@ describe("TC-API-003-224 the display (SPEC-110 §33, TQR-TOK-010, TQR-TOK-014)",
       expect(input).toEqual({ profileRef: PROFILE_REF, ticketRef: TICKET_REF });
   });
 
+  it("TC-API-003-224 a HEAD as the first request issues the one Token too, without a body; the GET after it answers that Token (SEC-API-021)", async () => {
+    const r = qrRig();
+    const head = await r.send(qrPath(TICKET_REF), { method: "HEAD", headers: bearer });
+    expect([head.status, await head.text()]).toEqual([200, ""]);
+    const token = r.store.ticket().token as TokenRowLike;
+    expectSameQr(await payloadFrom(await r.qr()), payloadOf(r.keyring, token));
+    expect(r.store.issued).toHaveLength(1);
+  });
+
   it("TC-API-003-224 two Tickets get two payloads", async () => {
     const r = qrRig({
       store: createRecordingQrStore([

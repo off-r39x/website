@@ -60359,6 +60359,7 @@
       "suite": "api",
       "upstream_rule_ids": [
         "API-TKT-003",
+        "SEC-API-021",
         "SPEC-110-33",
         "TQR-TOK-010",
         "TQR-TOK-011",
