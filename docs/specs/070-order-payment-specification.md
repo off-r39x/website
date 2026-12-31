@@ -207,7 +207,7 @@ Checkout SessionとOrderのcorrelationはServer-sideで次を満たす。
 
 **PAY-CHK-004:** Clientが任意のOrder referenceをStripeへ直接設定できる経路を作らない。
 
-**PAY-CHK-005:** Webhook上のSession IDが内部Payment Bindingへ一意に解決できない、または複数Orderへ解決される場合、Orderを確定せずConsistency Failureとする。Webhookでの扱い（Webhook Receiptの結果、Consistency Review Caseを作らないこと）は `SPEC-150` `REL-WHK-010` が定める（`UCR-150-012`）。
+**PAY-CHK-005:** Webhook上のSession IDが内部Payment Bindingへ一意に解決できない、または複数Orderへ解決される場合、Orderを確定せずConsistency Failureとする。ただし、Payment Bindingへ解決できない `checkout.session.expired` は、失効したSessionでは支払が成立しない（`PAY-CHK-007`）ため、Consistency Failureとせず、Receiptを `IGNORED` とする。Webhookでの扱い（Webhook Receiptの結果、Consistency Review Caseを作らないこと）は `SPEC-150` `REL-WHK-010` が定める（`UCR-150-012`）。
 
 ## 11. Checkout Session lifetime
 
