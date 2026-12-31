@@ -18,6 +18,9 @@
 // not. TC-DB-008-003 (a) and (d) expect that result in place of the thrown 42501 since then.
 // TC-API-ADM-ENT-SALES-003-044 / 045 (plan v1.14): the transaction deadline reached while the Audit Event insert runs is counted
 // the same way; a deadline before the insert, after it succeeded, or in a retry before its own insert stays unavailable.
+// TC-API-ADM-ENT-SALES-003-048 / 049 (plan v1.17 D-17, SPEC-110 §48.1 Transaction, SPEC-160 §36.3, REL-DB-006): a refusal goes
+// back to the SAVEPOINT, so a lost answer to its empty COMMIT still answers the refusal and the route writes its denial Audit
+// Event; written before the fix.
 import { readFile } from "node:fs/promises";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -1083,5 +1086,304 @@ describe("TC-API-ADM-ENT-SALES-003-045 over HTTP a transaction deadline reached 
     expect(auditWriteFailures(app.records)).toEqual([]);
     expect(metric.calls).toEqual([]);
     await expectNothingWritten(offering.id, before);
+  });
+});
+
+/** A pool of app_api_runtime whose COMMIT answer is lost in the way `options` say (FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK). */
+async function lossyCommitPool(options: Parameters<typeof startCommitAcknowledgementDropProxy>[1]) {
+  const target = new URL(url as string);
+  target.username = "app_api_runtime";
+  target.password = "";
+  const proxy = await startCommitAcknowledgementDropProxy(target, options);
+  const pool = new Pool({ connectionString: proxy.url, ssl: false, max: 1 });
+  pool.on("error", () => undefined);
+  return {
+    pool,
+    fired: () => proxy.fired(),
+    close: async () => {
+      await pool.end();
+      await proxy.close();
+    },
+  };
+}
+
+/** The repository update of `input` on a lossy pool: its result, with the COMMIT answer lost exactly once (no retry). */
+async function updateLosingCommit(
+  input: SalesUpdateInputLike,
+  options: Parameters<typeof startCommitAcknowledgementDropProxy>[1] = { mode: "drop_ack" },
+): Promise<{ status: string }> {
+  const lossy = await lossyCommitPool(options);
+  try {
+    const result = await repositoryFor(lossy.pool).update(input);
+    expect(lossy.fired()).toBe(1);
+    return result;
+  } finally {
+    await lossy.close();
+  }
+}
+
+/** The stored Offering, the replay records and the number of Audit Events (the repository writes no denial Audit Event). */
+const salesState = async (offeringId: string) => ({
+  offering: await storedOffering(admin, offeringId),
+  records: await salesRecords(admin, OPERATION_ID),
+  audits: (await salesWorldCounts(admin)).audits,
+});
+
+type Scene = Awaited<ReturnType<typeof scene>>;
+const PAST_INSTANT = "2020-01-01T00:00:00.000Z";
+const staleInput = ({ actor, offering }: Scene) =>
+  updateInput(
+    actor.ref,
+    offering.ref,
+    { salesCapacity: 8 },
+    { sales_capacity: 8, expected_updated_at: PAST_INSTANT },
+    { expectedUpdatedAt: PAST_INSTANT },
+  );
+
+/** Every refusal of the update, each with what makes it and the result a healthy pool gives. */
+const REFUSALS: {
+  refusal: string;
+  prepare: (world: Scene) => Promise<SalesUpdateInputLike>;
+  expected: Record<string, unknown>;
+}[] = [
+  {
+    refusal: "not_found",
+    prepare: async ({ actor }) =>
+      updateInput(
+        actor.ref,
+        "00000000-0000-4000-8000-0000000006ff",
+        { salesCapacity: 8 },
+        { sales_capacity: 8 },
+      ),
+    expected: { status: "not_found" },
+  },
+  { refusal: "stale", prepare: async (world) => staleInput(world), expected: { status: "stale" } },
+  {
+    refusal: "rule_violation capacity",
+    prepare: async ({ actor, offering }) =>
+      updateInput(actor.ref, offering.ref, { salesCapacity: 4 }, { sales_capacity: 4 }),
+    expected: {
+      status: "rule_violation",
+      rule: "capacity",
+      counters: {
+        salesCapacityBefore: 10,
+        salesCapacityAfter: 4,
+        heldQuantity: 5,
+        committedQuantity: 0,
+      },
+    },
+  },
+  {
+    refusal: "rule_violation period",
+    prepare: async ({ actor, offering }) => {
+      // The seeded sales period ends in one day, so a start after it breaks the period rule.
+      const startsAt = new Date(Date.now() + 3 * 86_400_000).toISOString();
+      return updateInput(
+        actor.ref,
+        offering.ref,
+        { salesStartsAt: startsAt },
+        { sales_starts_at: startsAt },
+      );
+    },
+    expected: { status: "rule_violation", rule: "period" },
+  },
+  {
+    refusal: "rule_violation currency",
+    prepare: async ({ actor, eventId, offering }) => {
+      await seedSalesOffering(admin, eventId);
+      return updateInput(actor.ref, offering.ref, { currency: "USD" }, { currency: "USD" });
+    },
+    expected: { status: "rule_violation", rule: "currency" },
+  },
+  {
+    refusal: "reused",
+    prepare: async ({ actor, offering }) => {
+      await expect(
+        repositoryFor(runtime.pool).update(
+          updateInput(actor.ref, offering.ref, { salesCapacity: 8 }, { sales_capacity: 8 }),
+        ),
+      ).resolves.toMatchObject({ status: "updated" });
+      expect(await salesWorldCounts(admin)).toEqual({ records: 1, audits: 1 });
+      return updateInput(actor.ref, offering.ref, { salesCapacity: 9 }, { sales_capacity: 9 });
+    },
+    expected: { status: "reused" },
+  },
+];
+
+describe("TC-API-ADM-ENT-SALES-003-048 a refusal whose empty COMMIT loses its answer, or meets the transaction deadline, is still answered as that refusal; a success, a NOOP and a replay stay commit_unknown (API-ADM-ENT-SALES-003, REL-DB-006, REL-TMO-003, API-IDM-004)", () => {
+  it.each(REFUSALS)(
+    "TC-API-ADM-ENT-SALES-003-048 (a) ($refusal) the COMMIT answer is lost: the repository answers the refusal, not commit_unknown; the Offering, the replay records and the Audit Events are as they were",
+    async ({ prepare, expected }) => {
+      const world = await scene();
+      const input = await prepare(world);
+      const before = await salesState(world.offering.id);
+      expect(await updateLosingCommit(input)).toMatchObject(expected);
+      expect(await salesState(world.offering.id)).toEqual(before);
+    },
+  );
+
+  it("TC-API-ADM-ENT-SALES-003-048 (b) the COMMIT never reaches the server: a stale update is still answered stale; nothing changes", async () => {
+    const world = await scene();
+    const before = await salesState(world.offering.id);
+    expect(await updateLosingCommit(staleInput(world), { mode: "drop_request" })).toEqual({
+      status: "stale",
+    });
+    expect(await salesState(world.offering.id)).toEqual(before);
+  });
+
+  it("TC-API-ADM-ENT-SALES-003-048 (c) the 8 s transaction deadline falls while the COMMIT of a stale update is in flight: it is still answered stale; nothing changes", async () => {
+    const world = await scene();
+    const before = await salesState(world.offering.id);
+    const startedAt = performance.now();
+    const result = await updateLosingCommit(staleInput(world), {
+      mode: "delay_ack",
+      delayMs: 9_000,
+    });
+    expect(performance.now() - startedAt).toBeGreaterThanOrEqual(7_990);
+    expect(result).toEqual({ status: "stale" });
+    expect(await salesState(world.offering.id)).toEqual(before);
+  });
+
+  it("TC-API-ADM-ENT-SALES-003-048 (d) control: a request that changes nothing and a replay whose COMMIT answer is lost stay commit_unknown; one record and one Audit Event each", async () => {
+    const noop = await scene();
+    await expect(
+      updateLosingCommit(capacityInput(noop.actor.ref, noop.offering.ref, 10, OTHER_KEY)),
+    ).resolves.toEqual({ status: "commit_unknown" });
+    expect(await salesWorldCounts(admin)).toEqual({ records: 1, audits: 1 });
+    expect((await salesAuditRows(admin, [OPERATION_ID]))[0]).toMatchObject({
+      audit_result: "NOOP",
+    });
+
+    await resetSalesWorld(admin);
+    const replayed = await scene();
+    const input = capacityInput(replayed.actor.ref, replayed.offering.ref);
+    await expect(repositoryFor(runtime.pool).update(input)).resolves.toMatchObject({
+      status: "updated",
+    });
+    await expect(updateLosingCommit(input)).resolves.toEqual({ status: "commit_unknown" });
+    expect(await salesWorldCounts(admin)).toEqual({ records: 1, audits: 1 });
+  });
+});
+
+/**
+ * An app whose `update` runs on a pool that loses the COMMIT answer; the reads and the denial Audit Event run on the healthy
+ * runtime pool (a lost answer to the denial's own COMMIT would be counted as a failed write and hide what is asserted).
+ */
+async function withLossyUpdateApp(
+  actor: { ref: string; authSubject: string },
+  work: (rig: ReturnType<typeof meteredApp> & { fired: () => number }) => Promise<void>,
+): Promise<void> {
+  const lossy = await lossyCommitPool({ mode: "drop_ack" });
+  try {
+    const metric = createRecordingAuditWriteFailureMetrics();
+    const store = {
+      ...(storeFor(runtime.pool) as object),
+      update: (storeFor(lossy.pool) as { update: unknown }).update,
+    };
+    const app = salesDbApp({ store, actor, auditWriteFailures: metric });
+    await work({ app, metric, fired: lossy.fired });
+  } finally {
+    await lossy.close();
+  }
+}
+
+const denialRow = (targetRef: string, reasonCode: string) => ({
+  audit_event_type: "PRIVILEGED_OPERATION_DENIED",
+  audit_result: "REJECTED",
+  reason_code: reasonCode,
+  target_ref: targetRef,
+  actor_type: "ADMINISTRATOR",
+  effective_role: "ADMINISTRATOR",
+});
+
+describe("TC-API-ADM-ENT-SALES-003-049 over HTTP a refusal whose empty COMMIT loses its answer is its 409 / 422 / 404 and writes its denial Audit Event as usual; a change stays 503 (API-ADM-ENT-SALES-003, SPEC-160 §36.3, OBS-AUD-012, REL-DB-006)", () => {
+  it("TC-API-ADM-ENT-SALES-003-049 (a) a stale expected_updated_at is 409 STATE_CONFLICT with one REJECTED Audit Event, no record and no write failure; the same key is judged again on a healthy pool", async () => {
+    const { actor, offering } = await scene();
+    const before = await storedOffering(admin, offering.id);
+    const body = { sales_capacity: 8, expected_updated_at: PAST_INSTANT };
+    await withLossyUpdateApp(actor, async ({ app, metric, fired }) => {
+      const res = await app.update(offering.ref, body);
+      expect(res.status).toBe(409);
+      expect(await errorOf(res)).toMatchObject({ code: "STATE_CONFLICT" });
+      expect(fired()).toBe(1);
+      const audits = await salesAuditRows(admin, [OPERATION_ID]);
+      expect(audits).toHaveLength(1);
+      expect(audits[0]).toMatchObject(denialRow(offering.ref, "STATE_CONFLICT"));
+      expect(audits[0]?.safe_change_summary).toEqual({});
+      expect(await salesRecords(admin, OPERATION_ID)).toEqual([]);
+      expect(await storedOffering(admin, offering.id)).toEqual(before);
+      expect(auditWriteFailures(app.records)).toEqual([]);
+      expect(metric.calls).toEqual([]);
+    });
+    // No record was left, so the same key and body is judged again (not replayed).
+    const again = await appFor(actor).update(offering.ref, body);
+    expect(again.status).toBe(409);
+    expect(await salesAuditRows(admin, [OPERATION_ID])).toHaveLength(2);
+  });
+
+  it("TC-API-ADM-ENT-SALES-003-049 (b) a capacity below the held quantity is 422 DOMAIN_RULE_VIOLATION with one REJECTED Audit Event with the four counters, no record and no write failure", async () => {
+    const { actor, offering } = await scene();
+    const before = await storedOffering(admin, offering.id);
+    await withLossyUpdateApp(actor, async ({ app, metric, fired }) => {
+      const res = await app.update(offering.ref, { sales_capacity: 4 });
+      expect(res.status).toBe(422);
+      expect(await errorOf(res)).toMatchObject({ code: "DOMAIN_RULE_VIOLATION" });
+      expect(fired()).toBe(1);
+      const audits = await salesAuditRows(admin, [OPERATION_ID]);
+      expect(audits).toHaveLength(1);
+      expect(audits[0]).toMatchObject(denialRow(offering.ref, "DOMAIN_RULE_VIOLATION"));
+      expect(audits[0]?.safe_change_summary).toEqual({
+        sales_capacity_before: 10,
+        sales_capacity_after: 4,
+        held_quantity: 5,
+        committed_quantity: 0,
+      });
+      expect(await salesRecords(admin, OPERATION_ID)).toEqual([]);
+      expect(await storedOffering(admin, offering.id)).toEqual(before);
+      expect(auditWriteFailures(app.records)).toEqual([]);
+      expect(metric.calls).toEqual([]);
+    });
+  });
+
+  it("TC-API-ADM-ENT-SALES-003-049 (c) an unknown offering_ref is 404 RESOURCE_NOT_FOUND with no Audit Event and no record", async () => {
+    const { actor } = await scene();
+    await withLossyUpdateApp(actor, async ({ app, fired }) => {
+      const res = await app.update("00000000-0000-4000-8000-0000000006ff", { sales_capacity: 8 });
+      expect(res.status).toBe(404);
+      expect(await errorOf(res)).toMatchObject({ code: "RESOURCE_NOT_FOUND" });
+      expect(fired()).toBe(1);
+      expect(await salesWorldCounts(admin)).toEqual({ records: 0, audits: 0 });
+    });
+  });
+
+  it("TC-API-ADM-ENT-SALES-003-049 (d) the same key with another body is 409 IDEMPOTENCY_KEY_REUSED; the COMMITTED Audit Event of the first request stays the only one", async () => {
+    const { actor, offering } = await scene();
+    expect((await appFor(actor).update(offering.ref, { sales_capacity: 8 })).status).toBe(200);
+    await withLossyUpdateApp(actor, async ({ app, fired }) => {
+      const res = await app.update(offering.ref, { sales_capacity: 9 });
+      expect(res.status).toBe(409);
+      expect(await errorOf(res)).toMatchObject({ code: "IDEMPOTENCY_KEY_REUSED" });
+      expect(fired()).toBe(1);
+      const audits = await salesAuditRows(admin, [OPERATION_ID]);
+      expect(audits.map((row) => row.audit_result)).toEqual(["COMMITTED"]);
+      expect(await salesWorldCounts(admin)).toEqual({ records: 1, audits: 1 });
+    });
+  });
+
+  it("TC-API-ADM-ENT-SALES-003-049 (e) control: a change whose COMMIT answer is lost is 503 DATABASE_TEMPORARY_FAILURE; the commit was durable (one COMMITTED Audit Event, no REJECTED) and no write failure is logged or counted", async () => {
+    const { actor, offering } = await scene();
+    await withLossyUpdateApp(actor, async ({ app, metric, fired }) => {
+      const res = await app.update(offering.ref, { sales_capacity: 8 });
+      expect(res.status).toBe(503);
+      expect(await errorOf(res)).toMatchObject({
+        code: "DATABASE_TEMPORARY_FAILURE",
+        retryable: true,
+      });
+      expect(fired()).toBe(1);
+      const audits = await salesAuditRows(admin, [OPERATION_ID]);
+      expect(audits.map((row) => row.audit_result)).toEqual(["COMMITTED"]);
+      expect(auditWriteFailures(app.records)).toEqual([]);
+      expect(metric.calls).toEqual([]);
+    });
   });
 });

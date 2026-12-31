@@ -62022,6 +62022,74 @@
       "critical": true
     },
     {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-048",
+      "level": "Reliability",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "REL-DB-006", "REL-TMO-003", "API-IDM-004"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; the faults of tests/harness/db/entry-sales-audit-faults.ts; the delay triggers and the hanging connect of tests/harness/db/entry-sales-audit-faults.ts reach the 8 s transaction deadline of SPEC-150 §9 inside a chosen statement; the COMMIT answer is lost by tests/harness/db/commit-proxy.ts (drop_ack, drop_request, delay_ack past the 8 s deadline) on a plain local pool of app_api_runtime; written before the fix (PR-L2-6, plan v1.17)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK"],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-048 a refusal whose empty COMMIT loses its answer, or meets the transaction deadline, is still answered as that refusal; a success, a NOOP and a replay stay commit_unknown (API-ADM-ENT-SALES-003, REL-DB-006, REL-TMO-003, API-IDM-004)",
+        "TC-API-ADM-ENT-SALES-003-048 (a) (not_found / stale / rule_violation capacity, period, currency / reused) the COMMIT answer is lost: the repository answers the refusal, not commit_unknown; the Offering, the replay records and the Audit Events are as they were",
+        "TC-API-ADM-ENT-SALES-003-048 (b) the COMMIT never reaches the server: a stale update is still answered stale; nothing changes",
+        "TC-API-ADM-ENT-SALES-003-048 (c) the 8 s transaction deadline falls while the COMMIT of a stale update is in flight: it is still answered stale; nothing changes",
+        "TC-API-ADM-ENT-SALES-003-048 (d) control: a request that changes nothing and a replay whose COMMIT answer is lost stay commit_unknown; one record and one Audit Event each"
+      ],
+      "expected_db_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-048 a refusal whose empty COMMIT loses its answer, or meets the transaction deadline, is still answered as that refusal; a success, a NOOP and a replay stay commit_unknown (API-ADM-ENT-SALES-003, REL-DB-006, REL-TMO-003, API-IDM-004)",
+        "TC-API-ADM-ENT-SALES-003-048 (a) (not_found / stale / rule_violation capacity, period, currency / reused) the COMMIT answer is lost: the repository answers the refusal, not commit_unknown; the Offering, the replay records and the Audit Events are as they were",
+        "TC-API-ADM-ENT-SALES-003-048 (b) the COMMIT never reaches the server: a stale update is still answered stale; nothing changes",
+        "TC-API-ADM-ENT-SALES-003-048 (c) the 8 s transaction deadline falls while the COMMIT of a stale update is in flight: it is still answered stale; nothing changes",
+        "TC-API-ADM-ENT-SALES-003-048 (d) control: a request that changes nothing and a replay whose COMMIT answer is lost stay commit_unknown; one record and one Audit Event each"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-049",
+      "level": "Reliability",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "SPEC-160-36.3", "OBS-AUD-012", "REL-DB-006"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; the faults of tests/harness/db/entry-sales-audit-faults.ts; the delay triggers and the hanging connect of tests/harness/db/entry-sales-audit-faults.ts reach the 8 s transaction deadline of SPEC-150 §9 inside a chosen statement; written before the fix (PR-L2-6, plan v1.17); only the store's update goes through the proxy; the denial Audit Event and the reads use the healthy runtime pool",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK"],
+      "expected_http": [409, 422, 404, 503],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-049 over HTTP a refusal whose empty COMMIT loses its answer is its 409 / 422 / 404 and writes its denial Audit Event as usual; a change stays 503 (API-ADM-ENT-SALES-003, SPEC-160 §36.3, OBS-AUD-012, REL-DB-006)",
+        "TC-API-ADM-ENT-SALES-003-049 (a) a stale expected_updated_at is 409 STATE_CONFLICT with one REJECTED Audit Event, no record and no write failure; the same key is judged again on a healthy pool",
+        "TC-API-ADM-ENT-SALES-003-049 (b) a capacity below the held quantity is 422 DOMAIN_RULE_VIOLATION with one REJECTED Audit Event with the four counters, no record and no write failure",
+        "TC-API-ADM-ENT-SALES-003-049 (c) an unknown offering_ref is 404 RESOURCE_NOT_FOUND with no Audit Event and no record",
+        "TC-API-ADM-ENT-SALES-003-049 (d) the same key with another body is 409 IDEMPOTENCY_KEY_REUSED; the COMMITTED Audit Event of the first request stays the only one",
+        "TC-API-ADM-ENT-SALES-003-049 (e) control: a change whose COMMIT answer is lost is 503 DATABASE_TEMPORARY_FAILURE; the commit was durable (one COMMITTED Audit Event, no REJECTED) and no write failure is logged or counted"
+      ],
+      "expected_db_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-049 over HTTP a refusal whose empty COMMIT loses its answer is its 409 / 422 / 404 and writes its denial Audit Event as usual; a change stays 503 (API-ADM-ENT-SALES-003, SPEC-160 §36.3, OBS-AUD-012, REL-DB-006)",
+        "TC-API-ADM-ENT-SALES-003-049 (a) a stale expected_updated_at is 409 STATE_CONFLICT with one REJECTED Audit Event, no record and no write failure; the same key is judged again on a healthy pool",
+        "TC-API-ADM-ENT-SALES-003-049 (b) a capacity below the held quantity is 422 DOMAIN_RULE_VIOLATION with one REJECTED Audit Event with the four counters, no record and no write failure",
+        "TC-API-ADM-ENT-SALES-003-049 (c) an unknown offering_ref is 404 RESOURCE_NOT_FOUND with no Audit Event and no record",
+        "TC-API-ADM-ENT-SALES-003-049 (d) the same key with another body is 409 IDEMPOTENCY_KEY_REUSED; the COMMITTED Audit Event of the first request stays the only one",
+        "TC-API-ADM-ENT-SALES-003-049 (e) control: a change whose COMMIT answer is lost is 503 DATABASE_TEMPORARY_FAILURE; the commit was durable (one COMMITTED Audit Event, no REJECTED) and no write failure is logged or counted"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
       "test_case_id": "TC-SEC-DB-001-021",
       "level": "Integration",
       "suite": "db",
