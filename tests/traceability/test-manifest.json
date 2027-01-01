@@ -61343,7 +61343,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "After an unknown COMMIT one updated row means FAILED_RETRYABLE; no row or no answer stays unknown, with the correlation failure it may have recorded"
+        "After an unknown COMMIT one updated row means FAILED_RETRYABLE; no row or no answer stays unknown, with the correlation failure of the condition chosen under the lock"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -61749,7 +61749,9 @@
       "concurrency_seed": null,
       "fault_points": ["FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK"],
       "expected_http": null,
-      "expected_domain_postconditions": ["A lost COMMIT answer converges"],
+      "expected_domain_postconditions": [
+        "A lost COMMIT answer converges; the correlation failure is the one of the recorded condition; a Receipt update of no row stays superseded"
+      ],
       "expected_db_postconditions": [
         "Committed: nothing is written over it; not committed: FAILED_RETRYABLE and one effect on the next try"
       ],

@@ -808,6 +808,27 @@ describe("TC-REL-WHK-010-002 a Session without a Payment Binding, on the databas
   });
 });
 
+/** `work` with a store whose connection loses its first COMMIT. */
+async function losing<T>(
+  mode: "drop_ack" | "drop_request",
+  work: (lossyStore: ReturnType<typeof createWebhookSettlementRepository>) => Promise<T>,
+): Promise<T> {
+  const target = new URL(url as string);
+  target.username = "app_api_runtime";
+  target.password = "";
+  const proxy = await startCommitAcknowledgementDropProxy(target, { mode });
+  const lossy = new Pool({ connectionString: proxy.url, ssl: false, max: 1 });
+  lossy.on("error", () => undefined);
+  try {
+    const done = await work(createWebhookSettlementRepository(lossy));
+    expect(proxy.didDrop()).toBe(true);
+    return done;
+  } finally {
+    await lossy.end();
+    await proxy.close();
+  }
+}
+
 describe("TC-REL-DB-006-001 the answer to COMMIT is lost (FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK, REL-DB-006, SPEC-110 section 32 step 16)", () => {
   for (const mode of ["drop_ack", "drop_request"] as const)
     for (const type of [COMPLETED, EXPIRED])
@@ -817,22 +838,10 @@ describe("TC-REL-DB-006-001 the answer to COMMIT is lost (FP.DB.AFTER_COMMIT_SEN
           type === COMPLETED
             ? await paidSessionOf(admin, order)
             : await expiredSessionOf(admin, order);
-        const target = new URL(url);
-        target.username = "app_api_runtime";
-        target.password = "";
-        const proxy = await startCommitAcknowledgementDropProxy(target, { mode });
-        const lossy = new Pool({ connectionString: proxy.url, ssl: false, max: 1 });
-        lossy.on("error", () => undefined);
         // Only the business transaction goes through the proxy.
-        const { confirm, settleExpired } = createWebhookSettlementRepository(lossy);
-        let done: Settled;
-        try {
-          done = await event(order, type, answer, { on: { ...store, confirm, settleExpired } });
-          expect(proxy.didDrop()).toBe(true);
-        } finally {
-          await lossy.end();
-          await proxy.close();
-        }
+        const done = await losing(mode, ({ confirm, settleExpired }) =>
+          event(order, type, answer, { on: { ...store, confirm, settleExpired } }),
+        );
         const final = type === COMPLETED ? "CONFIRMED" : "EXPIRED";
         if (mode === "drop_ack") {
           expect(done.outcome).toEqual({
@@ -862,4 +871,52 @@ describe("TC-REL-DB-006-001 the answer to COMMIT is lost (FP.DB.AFTER_COMMIT_SEN
         expect(outcome.receipt).toBe("PROCESSED");
         expect((await observeOne(admin, order)).orders[0]?.state).toBe(final);
       });
+
+  for (const inactive of [false, true])
+    it(`TC-REL-DB-006-001 a Review of a correlation mismatch had committed${inactive ? ", but as BINDING_NOT_ACTIVE: no" : ": the"} correlation failure is reported`, async () => {
+      const order = await seedConfirmationOrder(admin);
+      const receipt = await seedReceipt(admin, order.sessionId);
+      const session = await paidSessionOf(admin, order, { clientReferenceId: null });
+      const { outcome } = await losing("drop_ack", ({ recordCompletedReview }) =>
+        settleWith(
+          { ...store, recordCompletedReview },
+          lookupOf(session, async () => {
+            if (inactive) await deactivate(order);
+          }),
+          settlementInput(order.sessionId, receipt, COMPLETED),
+        ),
+      );
+      const recorded = inactive ? "BINDING_NOT_ACTIVE" : "SESSION_CORRELATION_MISMATCH";
+      expect(outcome).toEqual({
+        receipt: null,
+        kind: "unknown_result",
+        superseded: true,
+        correlation: inactive ? null : recorded,
+      });
+      const after = await observeOne(admin, order);
+      expect(after.receipts.map((row) => row.state)).toEqual(["REVIEW_REQUIRED"]);
+      expect(after.cases.map((row) => row.details)).toEqual([{ condition: recorded }]);
+    });
+
+  it("TC-REL-DB-006-001 the Receipt belongs to another request: superseded, whatever became of the COMMIT, and nothing is written", async () => {
+    const order = await seedConfirmationOrder(admin);
+    const receipt = {
+      ...(await seedReceipt(admin, order.sessionId)),
+      expectedState: "FAILED_RETRYABLE" as const,
+    };
+    const before = await observeOne(admin, order);
+    const review = {
+      checkoutSessionId: order.sessionId,
+      condition: "SESSION_CORRELATION_MISMATCH" as const,
+      receipt,
+    };
+    const finish = { receipt, state: "REVIEW_REQUIRED" as const, errorCode: null };
+    expect(await losing("drop_ack", (on) => on.recordCompletedReview(review, limits()))).toEqual({
+      status: "receipt_superseded",
+    });
+    expect(await losing("drop_ack", (on) => on.finalize(finish, limits()))).toEqual({
+      status: "receipt_superseded",
+    });
+    expect(await observeOne(admin, order)).toEqual(before);
+  });
 });

@@ -442,10 +442,16 @@ describe("TC-REL-DB-006-002 an unknown COMMIT is asked again by the conditional 
   const run = async (
     finalize: () => unknown,
     session: Partial<CheckoutPaymentSession> = {},
+    condition: string | null = null,
   ): Promise<WebhookSettlementOutcome> =>
     (
-      await rig({ confirm: () => unknown, recordCompletedReview: () => unknown, finalize }, () =>
-        paid(session),
+      await rig(
+        {
+          confirm: () => unknown,
+          recordCompletedReview: () => ({ ...unknown, condition }),
+          finalize,
+        },
+        () => paid(session),
       ).run(COMPLETED)
     ).outcome;
 
@@ -468,10 +474,15 @@ describe("TC-REL-DB-006-002 an unknown COMMIT is asked again by the conditional 
     expect(await run(throwing)).toEqual(result(false));
   });
 
-  it("TC-REL-DB-006-002 the correlation failure that may have been committed is reported", async () => {
-    expect(
-      await run(() => ({ status: "receipt_superseded" }), { clientReferenceId: null }),
-    ).toMatchObject({ correlation: "SESSION_CORRELATION_MISMATCH" });
+  it("TC-REL-DB-006-002 the correlation failure that may have been committed is reported: the condition chosen under the lock, not the one of the lookup", async () => {
+    for (const [condition, correlation] of [
+      ["SESSION_CORRELATION_MISMATCH", "SESSION_CORRELATION_MISMATCH"],
+      ["BINDING_NOT_ACTIVE", null],
+      [null, null],
+    ] as const)
+      expect(
+        await run(() => ({ status: "receipt_superseded" }), { clientReferenceId: null }, condition),
+      ).toMatchObject({ kind: "unknown_result", correlation });
     const answers = [unknown, { status: "receipt_superseded" }];
     const t = rig({
       readContext: () => ({ status: "not_found" }),

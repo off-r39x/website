@@ -210,7 +210,10 @@ function failureOf(error: unknown): WebhookWriteFailure {
 export function createWebhookSettlementRepository(pool: Pool): WebhookSettlementStore {
   const confirmation = createEntryConfirmationRepository(pool);
 
-  /** One write transaction: `work`, then the Receipt. `finish` null commits nothing (the work changed nothing). */
+  /**
+   * One write transaction: `work`, then the Receipt. `finish` null commits nothing (the work changed nothing). A Receipt update of
+   * no row is the result whatever became of the COMMIT: there was nothing left to commit.
+   */
   async function write<T extends { readonly status: string }>(
     receipt: ConfirmationReceipt,
     options: TransactionOptions,
@@ -219,19 +222,23 @@ export function createWebhookSettlementRepository(pool: Pool): WebhookSettlement
       finish: "PROCESSED" | "IGNORED" | "REVIEW_REQUIRED" | null;
     }>,
   ): Promise<T | WebhookWriteFailure> {
+    let superseded = false;
     try {
       const done = await transaction<T | WebhookWriteFailure>(
         pool,
         async (client) => {
+          superseded = false;
           await client.query(`SAVEPOINT ${SAVEPOINT}`);
           const { result, finish } = await work(client);
           if (finish === null || (await finishReceipt(client, receipt, finish))) return result;
           await client.query(`ROLLBACK TO SAVEPOINT ${SAVEPOINT}`);
+          superseded = true;
           return { status: "receipt_superseded" };
         },
         options,
       );
-      return done.status === "committed" ? done.value : { status: "commit_unknown" };
+      if (done.status === "committed") return done.value;
+      return { status: superseded ? "receipt_superseded" : "commit_unknown" };
     } catch (error) {
       return failureOf(error);
     }
@@ -310,10 +317,12 @@ export function createWebhookSettlementRepository(pool: Pool): WebhookSettlement
       const receipt = checkReceipt(input.receipt);
       if (input.condition !== null && !COMPLETED_SESSION_CONDITIONS.includes(input.condition))
         throw new RangeError("condition is not one of a completed Session");
-      return write<WebhookReviewRecorded | WebhookStateChanged>(
+      let chosen: WebhookReviewCondition | null = null;
+      const done = await write<WebhookReviewRecorded | WebhookStateChanged>(
         receipt,
         { queryName: "webhook_settlement.record_review", ...checkLimits(rawLimits) },
         async (client) => {
+          chosen = null;
           const locked = await lockOrder(client, sessionId);
           if (locked === null) return { result: CHANGED, finish: null };
           const { state } = locked.order;
@@ -322,12 +331,14 @@ export function createWebhookSettlementRepository(pool: Pool): WebhookSettlement
             : (input.condition ?? (state === "PREPARED" ? "ORDER_PREPARED" : null));
           if (condition === null && !TERMINAL.includes(state))
             return { result: CHANGED, finish: null };
+          chosen = condition;
           return {
             result: await recordReview(client, locked, condition),
             finish: "REVIEW_REQUIRED",
           };
         },
       );
+      return done.status === "commit_unknown" ? { ...done, condition: chosen } : done;
     },
 
     async settleExpired(input, rawLimits) {
@@ -348,14 +359,18 @@ export function createWebhookSettlementRepository(pool: Pool): WebhookSettlement
       const limits = checkLimits(rawLimits);
       if ((input.state === "FAILED_RETRYABLE") !== (input.errorCode !== null))
         throw new RangeError("errorCode belongs to FAILED_RETRYABLE only");
+      let updated = true;
       try {
         const done = await transaction(
           pool,
-          (client) => finishReceipt(client, receipt, input.state, input.errorCode),
+          async (client) => {
+            updated = await finishReceipt(client, receipt, input.state, input.errorCode);
+          },
           { queryName: "webhook_receipt.finalize", ...limits },
         );
-        if (done.status !== "committed") return { status: "commit_unknown" };
-        return { status: done.value ? "finalized" : "receipt_superseded" };
+        // No row updated: nothing to commit, so the COMMIT does not matter.
+        if (!updated) return { status: "receipt_superseded" };
+        return { status: done.status === "committed" ? "finalized" : "commit_unknown" };
       } catch (error) {
         return failureOf(error);
       }

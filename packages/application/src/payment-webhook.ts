@@ -151,7 +151,8 @@ export interface WebhookSettlementStore {
   ): Promise<WebhookConfirmResult>;
   /**
    * The Review transaction of a `completed` Event (REL-PAY-018). `condition` is the one that held before the transaction, or null
-   * when the confirmation read a PREPARED or terminal Order. An inactive Binding under the lock is BINDING_NOT_ACTIVE.
+   * when the confirmation read a PREPARED or terminal Order. An inactive Binding under the lock is BINDING_NOT_ACTIVE. An unknown
+   * COMMIT names the condition chosen under the lock, null when there was none.
    */
   recordCompletedReview(
     input: {
@@ -160,7 +161,12 @@ export interface WebhookSettlementStore {
       readonly receipt: ConfirmationReceipt;
     },
     limits: WebhookLimits,
-  ): Promise<WebhookReviewRecorded | WebhookStateChanged | WebhookWriteFailure>;
+  ): Promise<
+    | WebhookReviewRecorded
+    | WebhookStateChanged
+    | Exclude<WebhookWriteFailure, { readonly status: "commit_unknown" }>
+    | { readonly status: "commit_unknown"; readonly condition: WebhookReviewCondition | null }
+  >;
   /** The one transaction of an `expired` Event (REL-PAY-019), decided by the Order and the Binding under the Order lock. */
   settleExpired(
     input: {
@@ -401,7 +407,10 @@ export function createStripeEventSettlement(deps: StripeEventSettlementDeps) {
       if (done.status === "state_changed") return temporary("ORDER_STATE_CHANGED");
       return failed(
         done,
-        condition === "SESSION_CORRELATION_MISMATCH" ? { correlation: condition } : {},
+        // Of the condition chosen under the lock: it can have become BINDING_NOT_ACTIVE (OBS-WHK-007).
+        done.status === "commit_unknown" && done.condition === "SESSION_CORRELATION_MISMATCH"
+          ? { correlation: done.condition }
+          : {},
       );
     };
 
