@@ -1536,7 +1536,7 @@ Stripe Webhookのevent（`SPEC-160` §30.2 `OBS-WHK-006`〜`008`、`UCR-160-009`
 - `OBS-WHK-007` の3つの表の各行で（2行に当たる場合は上の行の値になることを含む）、出力するevent、件数、`level`・`result`・`failure_class`・`error_code`、`webhook_processing_result`、`webhook_duplicate` が一致する
 - event固有の項目を他のevent（`webhook.stripe.rejection_aggregate` を含む）で出力しようとすると拒否し、`webhook_event_type` は購読しないtypeを `UNSUBSCRIBED` とする
 - 金額・通貨の4項目は、Stripeの照会の結果から `SESSION_AMOUNT_MISMATCH`・`SESSION_CURRENCY_MISMATCH` を判定したrequestの `processing_completed` に、結果を問わず出る。Reviewのcommitを確認できた場合、hard deadlineで応答した後にReviewがcommitした場合、そのCOMMITの成否が不明の場合、条件付き更新が0行の場合、`FAILED_RETRYABLE` の場合のそれぞれで確かめる。判定していないrequestと他のeventでは出ない
-- hard deadlineで応答した後に金額・通貨の不一致を判定しても、業務のtransactionを始めず、Reviewをcommitしない
+- 金額・通貨の違うSessionの照会の結果を、soft budgetを過ぎてから（hard deadlineの応答の前と後のそれぞれで）得た場合は、不一致を判定しない。業務のtransactionを始めず、Reviewをcommitせず、`processing_completed` に4項目を出さず、Receiptを更新できれば `FAILED_RETRYABLE` とする。同じEventの再送で、soft budgetまでに得た結果から判定し、4項目を出す
 - raw body、署名、Secret、URL、metadataの値、顧客の氏名・Email・住所・カード情報が出ない
 - `correlation_failed` の対象（`PAYMENT_BINDING_UNRESOLVED`・`REFUND_RECORD_UNRESOLVED`・`SESSION_CORRELATION_MISMATCH`）では、hard deadlineで応答した後に `REVIEW_REQUIRED` がcommitした場合と、そのCOMMITの成否が不明でその後も確かめられない場合も、`correlation_failed` が1件出る。成立していなかったと確かめて `FAILED_RETRYABLE` を保存した場合は出ない
 - それ以外の理由で `REVIEW_REQUIRED` になる場合（`SESSION_AMOUNT_MISMATCH`・`SESSION_CURRENCY_MISMATCH`・`BINDING_NOT_ACTIVE` など）と、Payment Bindingのない `checkout.session.expired`（`IGNORED`）では、どの時点でcommitしても `correlation_failed` が出ない
@@ -2205,7 +2205,7 @@ SPEC-170に準拠したTest implementationは、少なくとも次をすべて�
 - `UCR-150-011`: `INCORPORATED`（`SPEC-150` `REL-PAY-017`・`REL-REC-021`・§43、`SPEC-070` §19 `PAY-WHK-017`、`SPEC-100` §43、`SPEC-110` §32 手順14・15・§32.1・`API-ADM-REC-004`・§61 Acceptance 71、本書 §32のTest。Test Case IDは実装のWork Planが §5 に従って割り当てる）
 - `UCR-150-012`: `INCORPORATED`（`SPEC-150` `REL-PAY-018`・`REL-PAY-019`・`REL-WHK-010`・`REL-REC-021`・`REL-REC-022`・§43、`SPEC-070` §10・§18・§19・§20、`SPEC-100` §43・§48、`SPEC-110` §32・§61 Acceptance 78、本書 §32のTest。Test Case IDは実装のWork Planが §5 に従って割り当てる）
 - `UCR-150-013`: `INCORPORATED`（`SPEC-150` `REL-WHK-011`、`SPEC-070` §40、`SPEC-110` §32・§61 Acceptance 80、`SPEC-140` `SEC-PAY-011`、本書 §32のTest。Test Case IDは実装のWork Planが §5 に従って割り当てる）
-- `UCR-160-009`: `INCORPORATED`（`SPEC-160` §30.2 `OBS-WHK-006`〜`008`・§59 の81、本書 §55のTest。Test Case IDは実装のWork Planが §5 に従って割り当てる）
+- `UCR-160-009`: `INCORPORATED`（`SPEC-160` §30.2 `OBS-WHK-006`〜`008`・§59 の81、`SPEC-150` `REL-PAY-018`・`REL-PAY-019`・Acceptance 62、本書 §55のTest。Test Case IDは実装のWork Planが §5 に従って割り当てる）
 - `UCR-110-035`: `INCORPORATED`（`SPEC-110` §33 `API-TKT-003`・§61 Acceptance 79、`SPEC-080` §16・§42・§43、`SPEC-150` §30・§43・`REL-REC-023`、`SPEC-100` §43・§48、本書 §35のTest。Test Case IDは実装のWork Planが §5 に従って割り当てる）
 - `UCR-070-004`: `INCORPORATED`（`SPEC-070` `PAY-CFM-015`・§42、`SPEC-100` `DB-PAY-008`、`SPEC-110` §32・§32.1・`API-ADM-REC-004`、本書 §32のTest。Test Case IDは実装のWork Planが §5 に従って割り当てる）
 - `UCR-150-008`〜`009`: `INCORPORATED`（`SPEC-150` `REL-PAY-014`・`REL-PAY-015`・`REL-REC-020`・§21.2・§42・§43、`SPEC-100` §43、本書 §50・§51のTest。Test Case IDは実装のWork Planが §5 に従って割り当てる）
