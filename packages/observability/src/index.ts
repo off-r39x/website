@@ -545,7 +545,12 @@ export function createLogger(
       if (
         value.signature_secret_slot !== undefined &&
         value.event_name !== "webhook.stripe.received" &&
-        !(value.event_name === FAIL_CLOSED_EVENT && value.control_category === "webhook_signature")
+        !(
+          value.event_name === FAIL_CLOSED_EVENT &&
+          value.control_category === "webhook_signature" &&
+          (value.error_code === "WEBHOOK_EVENT_INVALID" ||
+            value.error_code === "STRIPE_MODE_MISMATCH")
+        )
       )
         throw new Error("Invalid log record");
       if (value.event_name === READINESS_EVENT) {

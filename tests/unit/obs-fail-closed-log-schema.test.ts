@@ -352,6 +352,20 @@ describe("TC-OBS-WHK-005-002 signature_secret_slot in the log schema (OBS-WHK-00
     expect(accept(received)).toMatchObject({ signature_secret_slot: "PREVIOUS" });
   });
 
+  it("TC-OBS-WHK-005-002 only the refusals after the signature verified carry it: an invalid signature, a body that is not raw bytes and a missing code are refused", () => {
+    accept(refusal({ error_code: "WEBHOOK_EVENT_INVALID", signature_secret_slot: "CURRENT" }));
+    for (const error_code of [
+      "WEBHOOK_SIGNATURE_INVALID",
+      "UNEXPECTED_INTERNAL_ERROR",
+      undefined,
+    ]) {
+      const unverified = refusal({ error_code });
+      accept(unverified);
+      reject({ ...unverified, signature_secret_slot: "CURRENT" });
+      reject({ ...unverified, signature_secret_slot: "PREVIOUS" });
+    }
+  });
+
   it("TC-OBS-WHK-005-002 signature_secret_slot is refused on a fail-closed record of another control", () => {
     const other = refusal({ control_category: "rate_limit" });
     accept(other);
