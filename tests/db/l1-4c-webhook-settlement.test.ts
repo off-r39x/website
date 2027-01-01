@@ -911,6 +911,12 @@ describe("TC-REL-DB-006-001 the answer to COMMIT is lost (FP.DB.AFTER_COMMIT_SEN
       receipt,
     };
     const finish = { receipt, state: "REVIEW_REQUIRED" as const, errorCode: null };
+    const { payment } = await paidSessionOf(admin, order);
+    if (payment === null) throw new Error("The Session has a payment");
+    const confirm = { checkoutSessionId: order.sessionId, payment, receipt };
+    expect(await losing("drop_ack", (on) => on.confirm(confirm, limits()))).toEqual({
+      status: "receipt_superseded",
+    });
     expect(await losing("drop_ack", (on) => on.recordCompletedReview(review, limits()))).toEqual({
       status: "receipt_superseded",
     });

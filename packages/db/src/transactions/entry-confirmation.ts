@@ -474,7 +474,8 @@ export function createEntryConfirmationRepository(pool: Pool) {
      * (call again with the same input: `already_confirmed` follows when it did commit); `unavailable` a temporary
      * database failure; `payment_reference_race` a rolled-back 23505 of the Binding correlation. Malformed input
      * throws RangeError before any connection; every defect throws. `limits` ends the transaction earlier than its own
-     * 8 s (the soft budget of the Webhook, SPEC-150 section 9): `unavailable`, or `commit_unknown` during COMMIT.
+     * 8 s (the soft budget of the Webhook, SPEC-150 section 9): `unavailable`, or `commit_unknown` during COMMIT. A Receipt
+     * update of no row is `receipt_superseded` whatever became of the COMMIT: there was nothing left to commit.
      */
     async confirmEntryPurchase(
       rawInput: ConfirmEntryPurchaseInput,
@@ -482,12 +483,20 @@ export function createEntryConfirmationRepository(pool: Pool) {
     ): Promise<ConfirmEntryPurchaseResult> {
       const input = checkInput(rawInput);
       const limits = checkLimits(rawLimits);
+      let superseded = false;
       try {
-        const done = await transaction(pool, (client) => confirmOnTransaction(client, input), {
-          queryName: QUERY_NAME,
-          ...limits,
-        });
-        return done.status === "committed" ? done.value : { status: "commit_unknown" };
+        const done = await transaction(
+          pool,
+          async (client) => {
+            superseded = false;
+            const result = await confirmOnTransaction(client, input);
+            superseded = result.status === "receipt_superseded";
+            return result;
+          },
+          { queryName: QUERY_NAME, ...limits },
+        );
+        if (done.status === "committed") return done.value;
+        return { status: superseded ? "receipt_superseded" : "commit_unknown" };
       } catch (error) {
         if (isPaymentReferenceRace(error)) return { status: "payment_reference_race" };
         if (isDatabaseTemporaryFailure(error)) return { status: "unavailable" };
