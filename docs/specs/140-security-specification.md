@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-140
 title: Security Specification
-version: 2.12.0
+version: 2.13.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -888,7 +888,7 @@ QR key rotationはPart XIを使用する。Active Tokenが旧versionで存在す
 
 ## 50. Webhook stale / replay / livemode
 
-**SEC-PAY-011:** signatureがvalidでも、Payment Bindingが一意に解決不能、amount / currency mismatch、unexpected stateの場合はBusiness Confirmationを行わずReview boundaryへ送る。ただし、Payment Bindingへ解決できない `checkout.session.expired` は、Review boundaryへ送らず、Business Databaseの業務の行を変えずにReceiptを `IGNORED` とする（`SPEC-150` `REL-WHK-010`、`UCR-150-012`）。失効したSessionでは支払が成立せず（`SPEC-070` `PAY-CHK-007`）、Business Confirmationの対象がないためである。Payment Bindingへ解決できない `checkout.session.completed` はReview boundaryへ送る。Eventの `livemode` が当該環境のStripe modeと一致しない場合と、トップレベルの `account` が欠落・nullのいずれでもない場合（`SPEC-070` §8）は、Review boundaryへ送らず、`SEC-PAY-012` のとおり拒否する。
+**SEC-PAY-011:** signatureがvalidでも、Payment Bindingが一意に解決不能、amount / currency mismatch、unexpected stateの場合はBusiness Confirmationを行わずReview boundaryへ送る。ただし、Payment Bindingへ解決できない `checkout.session.expired` は、Review boundaryへ送らず、Business Databaseの業務の行を変えずにReceiptを `IGNORED` とする（`SPEC-150` `REL-WHK-010`、`UCR-150-012`）。失効したSessionでは支払が成立せず（`SPEC-070` `PAY-CHK-007`）、Business Confirmationの対象がないためである。Payment Bindingへ解決できない `checkout.session.completed` はReview boundaryへ送る。Refund Recordに対応しない `refund.*` のEventも、Business Databaseの業務の行を変えずにReview boundaryへ送る（Receiptを `REVIEW_REQUIRED` とする。`SPEC-150` `REL-WHK-011`、`UCR-150-013`）。Eventの `livemode` が当該環境のStripe modeと一致しない場合と、トップレベルの `account` が欠落・nullのいずれでもない場合（`SPEC-070` §8）は、Review boundaryへ送らず、`SEC-PAY-012` のとおり拒否する。
 
 **SEC-PAY-012:** 各環境で、verified Stripe Eventの `livemode` が当該環境のStripe mode（`SPEC-180` §8.1・§30。`production` は `true`、`staging`・`development`・`test` は `false`）と一致することを要求する。一致しないEventは、署名検証の成功の後にJSONとして読めないEvent、provider eventの形を満たさないEvent、トップレベルの `account` が欠落・nullのいずれでもないEventとともに、`SPEC-110` §32 手順5のとおり `400 WEBHOOK_SIGNATURE_INVALID` で拒否し、Webhook Receiptを作らず、Business Databaseを読み書きせず、Review boundaryへ送らない。Test-mode EventでProduction Orderを更新しない。
 
@@ -1993,6 +1993,14 @@ Stripe Webhookの受信の実装計画（PR-L1-4a）で、署名検証の成功�
 - **Status:** `INCORPORATED`（`SPEC-110 v2.46.0` §33、`SPEC-140 v2.12.0`。プロジェクト所有者の決定、2026-12-31）
 - **本書側反映:** §35 `SEC-API-021`（`GET` / `HEAD` でDomain mutationを実行しない規則に、`API-TKT-003` の初回発行と、復元できないTokenのCaseの記録だけを例外として加えた）。`API-KRK-SELF-003` の初回発行は本UCRの範囲外で、未定として残した。QRの暗号・鍵・cache headerの規則（§53〜§57、`SEC-WEB-009`）は変えない。
 - **残作業:** 実装は PR-L1-5c（`SPEC-110` `API-TKT-003`）で行う。
+
+### 101.17 UCR-150-013 — INCORPORATED
+
+`SPEC-150` が起票したRefund Recordに対応しない `refund.*` のEventの扱い（`UCR-150-013`、`SPEC-150` §67）のうち、本書が所有する部分を本改訂（v2.13.0）で反映した。現在の契約は本文を正とする。
+
+- **Status:** `INCORPORATED`（`SPEC-150 v3.6.0` `REL-WHK-011`、`SPEC-140 v2.13.0`。プロジェクト所有者の決定、2027-01-01）
+- **本書側反映:** §50 `SEC-PAY-011`（Refund Recordに対応しないEventをReview boundaryへ送る）。PaymentIntent・Charge・metadataからOrderを引かないことは `SEC-PAY-010` のとおりで、変えない。
+- **残作業:** 実装は PR-L1-4c-3（`SPEC-110` `API-WHK-001`）で行う。
 
 ---
 

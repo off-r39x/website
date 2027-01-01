@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-160
 title: Observability and Audit Log
-version: 2.21.0
+version: 2.22.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -1251,6 +1251,88 @@ To prevent attack traffic from producing unbounded logs while preserving securit
 
 **OBS-WHK-005:** Every `webhook.stripe.*` event of a request whose signature was verified, and the `security.fail_closed.triggered` of a rejection after signature verification (`OBS-SEC-012` items 2 to 4 and the `livemode` mismatch), carries `signature_secret_slot`: `CURRENT` when `STRIPE_WEBHOOK_SECRET` verified the request and `PREVIOUS` when `STRIPE_WEBHOOK_SECRET_PREVIOUS` did (`SPEC-180` §30.2). It is the internal metadata of `SPEC-140` §46.1. It is not stored in `app.webhook_receipts` (neither a column nor `canonical_snapshot`) and is not a Metric label. A request whose signature was not verified does not carry it. Neither secret, nor any value derived from it, is logged (`OBS-WHK-001`).
 
+### 30.2 Stripe webhook event fields
+
+本節は、`webhook.stripe.signature_verified`・`received`・`duplicate`・`processing_completed`・`correlation_failed` の5つのevent（本節では「Stripeの処理event」という）の項目と値を定める（`UCR-160-009`）。`webhook.stripe.rejection_aggregate` は、署名検証に失敗した複数のrequestの集約で、検証済みのEvent ID・Event type・署名Secretのslotを持たないため、本節の対象外とし、§30.1（`rejected_count` を含む）に従う。§30 のeventの意味、§30.1 の集約、`OBS-WHK-001`〜`005` は変えない。`webhook.zeptomail.*` には適用しない。対象はWebhook requestの処理（`API-WHK-001`）で、`SPEC-150` §27 の内部retryと §42 の照合worker（`RECON.STRIPE_WEBHOOK`）が同じReceiptを再処理するときのeventと値は、それらを実装する前に定める。
+
+**OBS-WHK-006:** Stripeの処理eventは、§15 の共通項目と `signature_secret_slot`（`OBS-WHK-005`）のほかに、次の項目だけを持つ。§15 の共通項目には加えず、他のeventでは出力しない（§14、§49）。
+
+| Field | 型 | 出力するevent |
+|---|---|---|
+| `webhook_event_type` | `SPEC-070` §15 の5つのEvent typeのいずれか、または `UNSUBSCRIBED`（購読しないtype。元の値は出力しない） | すべて |
+| `webhook_duplicate` | boolean。`SPEC-110` §32 手順6で既存のReceiptを読んだ場合は `true` | `signature_verified` を除くすべて。出力する時点でReceiptを作成も読取りもできていない場合は `null` |
+| `webhook_processing_result` | `PROCESSED\|IGNORED\|FAILED_RETRYABLE\|REVIEW_REQUIRED`、または `null`。commitを確認できた結果だけを入れ、確認できなければ `null` とする | `duplicate`、`processing_completed` |
+| `expected_amount`・`observed_amount` | 整数（最小通貨単位）、または `null` | `processing_completed` で、そのrequestがStripeの照会の結果から `SESSION_AMOUNT_MISMATCH`・`SESSION_CURRENCY_MISMATCH`（`SPEC-150` `REL-PAY-018`）を判定したときだけ。結果、`webhook_processing_result`、`error_code` を問わない（下の「金額・通貨の値」） |
+| `expected_currency`・`observed_currency` | 大文字3文字の通貨コード、または `null`（値がない、または3文字の英字でない） | 同上 |
+
+- `provider=STRIPE`、`provider_event_ref` は検証済みのEvent ID、`provider_object_ref` はEventの対象のCheckout Session IDまたはRefund ID（読めなければ `null`）、`actor_type=EXTERNAL_PROVIDER`、`actor_ref=STRIPE`（§19.1）、`operation_id=API-WHK-001`、`business_cause_ref=null` とする。`target_type`・`target_ref` は、出力する時点までにPayment BindingからOrderを解決できた場合だけ `ORDER` とOrderのPublic Referenceとする（`signature_verified`・`received`・`duplicate` は解決の前に出力するので、値を持たない）。
+- `is_retry` は、出力する時点までに、そのrequestが `SPEC-110` §32 手順9の引き継ぎに成功した（条件付き更新が1行で、そのCOMMITの成功を確認した）、または手順10の再処理を始めた場合だけ `true` とし、それ以外は `false` とする。したがって、`signature_verified` は手順6のReceiptの読取りの前に出力するので、同じEventの再受信でも常に `false` とする（同じEventの再受信と再処理は、同じ `request_id` の `received`・`duplicate`・`processing_completed` で分かる）。`duplicate` と、Receiptを読めない、引き継ぎのCOMMITの成否が不明、または引き継ぎが終わる前にhard deadlineに達したときの `processing_completed` も `false` とする。
+- `duration_ms` は `duplicate` と `processing_completed` に付け、handlerの開始からの時間とする。
+- raw body、署名、Secret、顧客の氏名・Email・住所・カード情報、URL、metadataの値は出力しない（`OBS-WHK-001`、`OBS-PAY-002`）。
+
+**OBS-WHK-007:** 出力の時点と値は次のとおりとする。
+
+| event | 時点 | `level` | `result` | `failure_class` | `error_code` |
+|---|---|---|---|---|---|
+| `signature_verified` | `SPEC-110` §32 手順5まで通過したrequestごとに1件 | `INFO` | `SUCCESS` | `SUCCESS` | `null` |
+| `received` | 業務処理を始めるrequest（手順6でReceiptを作った、手順9で引き継いだ、手順10で再処理する）ごとに1件 | `INFO` | `SUCCESS` | `SUCCESS` | `null` |
+| `duplicate` | 手順7・8で、保存済みの結果を返す | `INFO` | `NOOP` | `SUCCESS` | `null` |
+| `duplicate` | 手順9の条件付き更新が0行 | `INFO` | `NOOP` | `CONFLICT_LOSER` | `null` |
+| `processing_completed` | 次の表 | 次の表 | 次の表 | 次の表 | 次の表 |
+| `correlation_failed` | Eventを正規の行へ対応づけられない、またはReview記録のtransactionがlockの後に選んだ最終の `condition` が `SESSION_CORRELATION_MISMATCH` で、Receiptを `REVIEW_REQUIRED` にするtransactionがcommitした後、またはそのCOMMITの成否が不明で、その後も確かめられないとき（次の表の1行目）。成立していなかったと確かめた場合と、lockの前にcorrelationの不一致を判定していても、lockの後にPayment Bindingが非activeで最終の `condition` が `BINDING_NOT_ACTIVE` になった場合（`SPEC-150` `REL-PAY-018`）は出力しない。`processing_completed` に加えて1件 | `ERROR` | `FAILED` | `CONSISTENCY_FAILURE` | `PAYMENT_BINDING_UNRESOLVED`（`SPEC-150` `REL-WHK-010` の `completed`）、`REFUND_RECORD_UNRESOLVED`（`REL-WHK-011`）、`SESSION_CORRELATION_MISMATCH`（`REL-PAY-018`） |
+
+`duplicate` と `processing_completed` は、手順6へ進んだrequestごとに、応答を決めたときに、どちらか1件だけを出力する。応答を決める時点までに重複（手順7・8、または手順9の条件付き更新が0行）と分かった場合は `duplicate`、それ以外は `processing_completed` とする。hard deadlineで `processing_completed` を出力した後に、手順6の読取りまたは手順9の条件付き更新が終わって重複と分かっても、`duplicate` は出力しない（業務処理もしない）。この重複は、5xxを受けたStripeの再送の `duplicate` で観測する（`OBS-WHK-002`）。`processing_completed` の値は、次の表を上から見て最初に当たる行とする。hard deadlineの時点でDBの処理がまだ終わっていない場合は、COMMITの応答を待っている間も含めて3行目とする。1行目は、応答を決める時点までに、COMMITの成否が不明のまま処理が終わった場合とする。
+
+| 結果 | `webhook_processing_result` | `level` | `result` | `failure_class` | `error_code` |
+|---|---|---|---|---|---|
+| このrequestのtransaction（業務の変更、Receiptの作成・引き継ぎ・結果の更新）のCOMMITの成否が不明で、その後の読取り・条件付き更新でも確かめられない（条件付き更新が0行の場合を含む） | `null` | `WARN` | `PENDING` | `UNKNOWN_RESULT` | `null` |
+| 手順16の条件付き更新が0行 | `null` | `INFO` | `NOOP` | `CONFLICT_LOSER` | `null` |
+| DBの一時障害またはhard deadlineで、Receiptを作成・読取り・更新できない | `null` | `WARN` | `FAILED` | `TEMPORARY_FAILURE` | `DATABASE_TEMPORARY_FAILURE` |
+| 上以外の例外で、Receiptを作成・読取り・更新できない | `null` | `ERROR` | `FAILED` | `TEMPORARY_FAILURE` | `UNEXPECTED_INTERNAL_ERROR` |
+| 確定・失効をcommitした | `PROCESSED` | `INFO` | `SUCCESS` | `SUCCESS` | `null` |
+| `checkout.session.completed` で、Orderが既に確定済みのため変更がない | `PROCESSED` | `INFO` | `NOOP` | `SUCCESS` | `null` |
+| 業務処理の対象でない | `IGNORED` | `INFO` | `NOOP` | `SUCCESS` | `null` |
+| Reviewへ送った | `REVIEW_REQUIRED` | `ERROR` | `FAILED` | `CONSISTENCY_FAILURE` | `condition`（`SPEC-150` `REL-PAY-017`・`REL-PAY-018`）、`condition` のないCaseではreason code（Caseが2件なら先に記録したもの）、Caseのない場合は `correlation_failed` と同じ値 |
+| 業務のtransactionが制約違反を `SPEC-150` `REL-DB-002` のconsistency failureと分類してrollbackした（`REL-PAY-017` の `23505`、`REL-REC-018` の `23514` など） | `FAILED_RETRYABLE` | `ERROR` | `FAILED` | `CONSISTENCY_FAILURE` | `DATABASE_CONSTRAINT_VIOLATION` |
+| 一時失敗 | `FAILED_RETRYABLE` | `WARN` | `FAILED` | `TEMPORARY_FAILURE` | 次の表 |
+| 想定外の例外 | `FAILED_RETRYABLE` | `ERROR` | `FAILED` | `TEMPORARY_FAILURE` | `UNEXPECTED_INTERNAL_ERROR` |
+
+一時失敗の `error_code` は、次の表を上から見て最初に当たる値とする。
+
+| `error_code` | 場合 |
+|---|---|
+| `PROCESSING_BUDGET_EXCEEDED` | soft budget（`SPEC-150` §9）までに業務処理が終わらない |
+| `STRIPE_TEMPORARY_FAILURE` | Stripeの照会の失敗（応答の形の不一致を含む。詳細は `payment.checkout.provider_call`） |
+| `DATABASE_TEMPORARY_FAILURE` | このrequestのDBの読取りまたは業務のtransactionの一時障害。COMMITの成否が不明だった後に、条件付き更新で成立していなかったと確かめた場合を含む |
+| `PAYMENT_STATE_UNCONFIRMED` | 照会の結果が確定・失効の根拠にならない。`checkout.session.completed` では、Sessionが `complete`・`paid` でない、またはPaymentIntent・Chargeがない・`succeeded` でない。`checkout.session.expired` では、`AWAITING_PAYMENT` のOrderの照会の結果が `expired`・`unpaid` でも `complete`・`paid` でもない |
+| `ORDER_STATE_CHANGED` | lockの後に読んだOrder・Payment Binding・Checkout Attemptが、lockなしで読んだ値から変わり（Payment Bindingの非activeを含む）、この処理では結果を決められない |
+
+- 想定外の例外を `TEMPORARY_FAILURE` とするのは、本eventがoperation終了eventで分類を要し（§15）、応答が5xxで同じEventが再送され、再処理の対象になるためである。原因の区別は `level` と `error_code` による。
+- 金額・通貨の値: 照会の結果から `SESSION_AMOUNT_MISMATCH`・`SESSION_CURRENCY_MISMATCH` を判定したrequestは、そのrequestの `processing_completed` に、期待値と観測値の4項目を必ず出力する。Reviewのcommitを確認できた場合だけでなく、hard deadlineで応答した場合、COMMITの成否が不明の場合、条件付き更新が0行の場合、`FAILED_RETRYABLE` になった場合、lockの後の読み直しで別の `condition` を記録した場合も同じとする。`level`・`result`・`failure_class`・`error_code` は上の表のまま変えない。判定は、判定を始める時点でsoft budgetを過ぎていないことを確かめた場合だけ行い、その確認、判定、4項目の値の保持を、途中で非同期の処理を待たずに続けて行う（`SPEC-150` `REL-PAY-018` の1）。照会の結果をsoft budgetまでに得ていても、その後のDBの読取りや処理の遅れで判定を始める時点がsoft budgetを過ぎれば、判定しない（`FAILED_RETRYABLE`、`PROCESSING_BUDGET_EXCEEDED`）。hard deadlineで応答した後に処理が再開した場合も同じとする。したがって、判定と値の保持はhard deadlineの応答より前に終わり、`processing_completed` を出力した後に新しく判定することはない。判定した後にsoft budgetを過ぎた場合は、判定したrequestとして4項目を出力する。応答の後にcommitしたReviewの値も、先に出力した `processing_completed` に必ず残る。
+- hard deadlineで応答した後に残った処理は、`processing_completed` を重ねて出力しない。応答の後に業務処理を始めた場合の `received` は、`processing_completed` の後に出力する。ただし、その処理が後からcommitした場合も、`correlation_failed`、`consistency_review.lifecycle.changed`（`OBS-REC-007`）と、下の `payment.*`・`ticket.issuance.completed` は、それぞれの条件に従って出力する（Reviewに入ったことの観測を失わないため。`OBS-WHK-004`）。
+- rate limitで拒否したrequestはStripeの処理eventを出力しない（§24.1 の `ratelimit.decision.completed` による）。
+- Stripeでは `permanent_rejection` を出力しない。`SPEC-110` §32 手順4・5 の拒否は `security.fail_closed.triggered`（§22.2 `OBS-SEC-012`）で記録する。
+- §25 の `payment.webhook.received`・`payment.webhook.processing_completed` は、`webhook.stripe.received`・`webhook.stripe.processing_completed` が表すものとし、別に出力しない。
+- `OBS-PAY-003` の `CONSISTENCY_FAILURE` は、Reviewのcommitを確認した `processing_completed` の4項目と `error_code` で満たす。応答までに確認できなかった場合は、期待値と観測値を `processing_completed` の4項目で、不整合の記録を、commitを確認した後の `consistency_review.lifecycle.changed`（`OBS-REC-007`）で残す。
+- `payment.order.review_required` は、Orderを実際に `REVIEW_REQUIRED` にしたtransactionのCOMMITの成功を確認した後にだけ、`payment.confirmation.completed` と `ticket.issuance.completed` は、確定のtransactionのCOMMITの成功を確認した後にだけ出力する。
+
+**OBS-WHK-008:** §42 の `r39x_webhook_receipts_total` と `r39x_webhook_processing_duration_seconds` の `result` labelは、`provider=STRIPE` では次の有限集合とし、requestごとに1つだけ、`duplicate` または `processing_completed` を出力したときに、その出力した値で数える（`signature_rejected` は拒否したときに数える）。hard deadlineで `processing_completed` を出力した後に、重複、業務処理の結果、またはcommitが分かっても、数え直したり加えたりしない。
+
+```text
+signature_rejected
+duplicate
+processed
+ignored
+failed_retryable
+review_required
+superseded
+unknown_result
+unavailable
+unexpected_error
+```
+
+`signature_rejected` は `SPEC-110` §32 手順4・5 の拒否のすべてで、`r39x_webhook_receipts_total` だけに使う。`duplicate` は `duplicate` のeventを出したrequest、残りは `processing_completed` を出したrequestに使う。`processed`・`ignored`・`failed_retryable`・`review_required` は `webhook_processing_result` の値、`unknown_result`・`superseded`・`unavailable`・`unexpected_error` は表の1〜4行目に対応する。rate limitと本文の大きさで拒否したrequestと、本文の読取り中にhard deadlineに達したrequestなど、手順6へ進まずに応答したその他のrequestは数えない。
+
 
 # Part VI — Audit Event
 
@@ -2275,6 +2357,7 @@ Implementation MUST satisfy all of the following.
 78. A Public Content administration mutation that ends in `SPEC-110` `API-ADM-READ-004` `500` (a stored value that fails the response schema, or two or more Events) leaves no Audit Event: the same-transaction Audit is rolled back and no Audit is written in a separate transaction.
 79. `API-ADM-ENT-SALES-003` records its Audit Events as §37 (`UCR-160-008`): a committed change and a no-change success in the business transaction with only the §35 values (changed field names, `sale_control_state` before/after, `sales_capacity` before/after and the locked `held_quantity` / `committed_quantity`), never the name, description, price, currency or time values; a `409 STATE_CONFLICT` or `422 DOMAIN_RULE_VIOLATION` after authorization as `PRIVILEGED_OPERATION_DENIED` in a short dedicated transaction; no Audit Event for a replay.
 80. Sponsor Logo administration mutations (`SPEC-110` `API-ADM-CNT-019`〜`021`) write their `PRIVILEGED_OPERATION` Audit Event in the same transaction as the change, with `target_type=PUBLIC_CONTENT`, the `logo_ref`, the Publication State before/after and the changed field names only; a PATCH whose values are all unchanged records `NOOP` with empty `changed_fields` in the transaction that locked and judged the row, together with the Transport Idempotency record, and an Audit insert failure rolls both back; a rejection after authorization (`400`, `404`, `409`, `422`, `503`) and a same-key replay write no Audit Event; no display name, URL, Idempotency-Key or `expected_updated_at` value is copied into Audit or logs (`SPEC-110` §47.1, `UCR-110-032`).
+81. The five `webhook.stripe.*` events of §30.2 (`signature_verified`, `received`, `duplicate`, `processing_completed`, `correlation_failed`; not `rejection_aggregate`, which follows §30.1) carry the `OBS-WHK-006` fields and only the `OBS-WHK-007` combinations of level, result, failure class and error code: one `signature_verified` per request that passes `SPEC-110` §32 step 5, then, when the answer is decided, either one `duplicate` or one `processing_completed`, never both (a duplicate found after the hard deadline answered emits nothing more), with one `received` when Business processing starts, before `processing_completed` unless the hard deadline answered first, plus one `correlation_failed` only when the Receipt becomes `REVIEW_REQUIRED` because the Event cannot be related to a canonical row (`SPEC-150` `REL-WHK-010` for `checkout.session.completed`, `REL-WHK-011`) or the final `condition` chosen under the lock is `SESSION_CORRELATION_MISMATCH` (not when it became `BINDING_NOT_ACTIVE`), including when the result of that COMMIT stays unknown; a `checkout.session.expired` without a Payment Binding is `IGNORED` and emits none, and neither does any other Review condition. An unsubscribed Event type is recorded as `UNSUBSCRIBED`, the expected and observed amounts and currencies appear on the `processing_completed` of every request that judged `SESSION_AMOUNT_MISMATCH` / `SESSION_CURRENCY_MISMATCH` from the Stripe lookup, whatever its result (a hard deadline response and an unknown COMMIT included), and nowhere else, no raw body, signature, Secret, URL, metadata value or customer data is logged, and the Stripe `result` labels of the webhook metrics are the `OBS-WHK-008` set.
 
 ---
 
@@ -2292,6 +2375,18 @@ Implementation MUST satisfy all of the following.
 - `UCR-130-001〜004/006`、`UCR-150-001〜002` はCanonical化済みであり、`UCR-130-005` のみ未反映として存在しないoperationを発明していない。
 
 Canonical化済みのRecovery command（`API-ADM-REC-003〜007`）は、本書の `OBS-AUD-011`、`OBS-AUD-012`、`OBS-REC-*`、Correlation、Metric、Alert contractをそのexact Operation IDへ適用する。SPEC-160側でgeneric Recovery APIを追加しない。
+
+### UCR-160-009 — INCORPORATED（v2.22.0）
+
+- 対象: SPEC-160（§30.2（新設。`OBS-WHK-006`〜`008`）、§59 の81）。関連: `SPEC-150` `REL-PAY-018`・`REL-WHK-010`・`REL-WHK-011`、`SPEC-110` §32。
+- 現在の仕様（改訂前）: §30 は6つのevent名と、検証済みのrequestの必須の項目を挙げるが、event type・duplicate・処理結果の項目名と型、出力の時点、結果ごとの `level`・`result`・`failure_class`・`error_code` を定めていなかった。`OBS-PAY-003` の期待値と観測値の項目名、§42 のWebhookのmetricの `result` labelの値、§25 の `payment.webhook.*` と §30 の関係もなかった。§14 はevent固有の項目をallowlistで検証するため、名前のない項目は出力できない。
+- 要求する変更（決定）: Stripe Webhookについて、項目（`OBS-WHK-006`）、出力の時点と値（`OBS-WHK-007`）、metricの `result` label（`OBS-WHK-008`）を定める（プロジェクト所有者の決定、2027-01-01。`SPEC-000` §8）。金額・通貨の期待値と観測値は、食い違いを判定したrequestの `processing_completed` に、結果を問わず出力し、soft budgetを過ぎてから得た照会の結果では判定しない（同日の決定）。この決定の目的（判定した値を必ず出力する）を満たすため、soft budgetは結果を得た時点ではなく、判定を始める時点で確かめる。logの `error_code` に `PAYMENT_BINDING_UNRESOLVED`、`REFUND_RECORD_UNRESOLVED`、`DATABASE_CONSTRAINT_VIOLATION`、`PROCESSING_BUDGET_EXCEEDED`、`PAYMENT_STATE_UNCONFIRMED`、`ORDER_STATE_CHANGED` を加える（応答のerror codeではない）。
+- 理由: `OBS-WHK-003` は、DBの失敗・timeout・再試行・処理済み・無視・不整合を区別できることを求める。名前と値を決めないと、route（`API-WHK-001`）を登録しても必須の項目を出力できず、実装がtaxonomyを決めることになる。Caseのない `REVIEW_REQUIRED` には `condition` もreason codeもないため、原因を区別する値が要る。`SPEC-150` §43 の `WEBHOOK_CORRELATION_UNRESOLVED` はCaseのreason codeで、`REL-WHK-010` が使わないと定めるので流用しない。
+- 検討した別案: (1) `error_code` だけで結果を表す案。`PROCESSED` と `IGNORED` を区別できないため採らなかった。(2) event名に結果を入れる案。§16 の命名と `OBS-LOG-003` の趣旨に合わないため採らなかった。(3) §15 の共通項目に加える案。1つの系統のeventだけの項目であり、§22.1・§24.1 と同じくevent固有とした。(4) 購読しないtypeの元の値を出力する案。値の集合が有限でないため採らなかった。(5) 金額・通貨の値を、Reviewのcommitを確認したときだけ出力する案。hard deadlineで応答した後のcommitと、COMMITの成否が不明の場合に値が失われるため採らなかった。(6) 値を `consistency_review.lifecycle.changed` に出力する案。COMMITの成否が不明の場合は出力されず（`OBS-REC-007`）、同eventの項目を増やすことになるため採らなかった。
+- 変更しない場合の影響: Webhookの重複、保存の失敗、不整合が `http.request.completed` のstatusでしか見えない。
+- 影響を受ける可能性がある仕様書: `SPEC-150`（`REL-PAY-018` の観測の箇条に参照を加え、`REL-PAY-018` の1・`REL-PAY-019`・Acceptance 62に、soft budgetを過ぎてからは判定も業務のtransactionの開始もしないことを加えた）、`SPEC-170`（§55 のTest。同じ変更で改めた）、`SPEC-120`（ZeptoMailのWebhookの項目と値は範囲外として残す。変更不要）、`SPEC-110`・`SPEC-140`（応答とredactionの規則は変えない。変更不要）。
+- 範囲外として残す事項: `SPEC-150` §27 の内部retryと §42 の照合workerが同じReceiptを再処理するときの、eventの出し方・`operation_id`・metricの数え方。それらを実装する前に定める。`webhook.stripe.rejection_aggregate`（§30.1）の `rejected_count` 以外の項目と、`level`・`result` などの値も、集約を実装する前に定める。
+- 反映: 本改訂（v2.22.0）で §30.2 と §59 の81を追加した。新しいevent名、metric、alert、Audit、応答のerror codeは追加しない。
 
 ### UCR-110-032 — INCORPORATED（SPEC-110起票、v2.20.0）
 
