@@ -1541,8 +1541,11 @@ Stripe Webhookのevent（`SPEC-160` §30.2 `OBS-WHK-006`〜`008`、`UCR-160-009`
 - soft budgetまでに判定した後に、業務のtransactionの開始の前または途中でsoft budgetまたはhard deadlineを過ぎた場合は、`processing_completed` に4項目を出す
 - raw body、署名、Secret、URL、metadataの値、顧客の氏名・Email・住所・カード情報が出ない
 - `correlation_failed` の対象（`PAYMENT_BINDING_UNRESOLVED`・`REFUND_RECORD_UNRESOLVED`・`SESSION_CORRELATION_MISMATCH`）では、hard deadlineで応答した後に `REVIEW_REQUIRED` がcommitした場合と、そのCOMMITの成否が不明でその後も確かめられない場合も、`correlation_failed` が1件出る。成立していなかったと確かめて `FAILED_RETRYABLE` を保存した場合は出ない
+- lockの前に `SESSION_CORRELATION_MISMATCH` を判定した後、Review記録のtransactionのlockの前にPayment Bindingが非activeになった場合は、`condition` が `BINDING_NOT_ACTIVE` のReviewを記録し、`correlation_failed` が出ない（commitを確認した場合と、COMMITの成否が不明の場合）
 - それ以外の理由で `REVIEW_REQUIRED` になる場合（`SESSION_AMOUNT_MISMATCH`・`SESSION_CURRENCY_MISMATCH`・`BINDING_NOT_ACTIVE` など）と、Payment Bindingのない `checkout.session.expired`（`IGNORED`）では、どの時点でcommitしても `correlation_failed` が出ない
-- metricの `result` labelが `OBS-WHK-008` の集合の値だけで、1つのrequestを1回だけ数える
+- 手順6の読取り、または手順9の条件付き更新が、hard deadlineの応答の後に終わって重複（手順7・8、手順9の0行）と分かった場合は、`processing_completed` が1件だけで `duplicate` が出ず、業務処理を始めず、metricは `unavailable` の1回だけになる
+- hard deadlineの時点でDBの処理（COMMITの応答を待つ間を含む）が終わっていない場合は、`OBS-WHK-007` の表の3行目の値と `unavailable`、その前にCOMMITの成否が不明のまま処理が終わった場合は、1行目の値と `unknown_result` になる
+- metricの `result` labelが `OBS-WHK-008` の集合の値だけで、1つのrequestを1回だけ数え、手順6へ進まずに応答したrequest（`signature_rejected` を除く）を数えない
 
 ## 56. Correlation
 
