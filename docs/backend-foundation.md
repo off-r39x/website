@@ -75,6 +75,13 @@ Worker の停止は、新規処理を止めて協調終了を待ち、15秒を�
 - 最初の一覧 route は `API-ORD-001`（`GET /api/v1/self/orders`）である。一覧 route は `requireListCursorKey`（`apps/api/src/api/pagination.ts`）で鍵を取得し、鍵がなければ `503 TEMPORARY_UNAVAILABLE` で fail closed する。
 - デプロイ: この変更を含む artifact は、`api` にこの 2 変数がないと起動しない。deploy 前に置く。旧 artifact は `LIST_CURSOR_HMAC_KEY` を無視するので、変数を置いたまま rollback できる。
 
+## Stripe Webhook の署名 Secret（`INF-PRV-005`、`SEC-KEY-006`、`SEC-KEY-007`）
+
+- `STRIPE_WEBHOOK_SECRET`（必須）と `STRIPE_WEBHOOK_SECRET_PREVIOUS`（任意）は、どちらも API service だけに Railway Sealed Variable で置く Secret で、Environment ごとに別の値にする。Worker に置くと、空文字列でもその worker の起動を拒否する。
+- `STRIPE_WEBHOOK_SECRET_PREVIOUS` は、Secret を入れ替える間（最大 24 時間）だけ旧 Secret を置く。未設定・空文字列は「重なりなし」。current と同じ値や形式不正なら API の起動に失敗し、値は error・log に出さない。current の代わりにはならない。
+- 署名検証の後の拒否の log（`security.fail_closed.triggered`、`webhook_signature`）には、どちらの Secret で検証できたかを `signature_secret_slot`（`CURRENT` / `PREVIOUS`）で残す（`OBS-WHK-005`）。検証できなかった要求には付けない。
+- 現在の状態: 設定の読取りと検証器はあるが、`API-WHK-001` の route はまだ登録していない。route の登録（PR-L1-4c-3）までは、この Secret で受け付ける要求はない。
+
 ## Stripe receipt host allowlist（UCR-180-008）
 
 - `STRIPE_RECEIPT_ALLOWED_HOSTS` は API service だけが読む公開設定（Secret ではない）で、Stripe receipt URL の host として許可する正規形の host 名の JSON 配列とする（SPEC-180 v2.10.0 §30.1）。正規形は、小文字 ASCII の英数字と `-` だけの label を `.` でつないだもので、空の label・末尾の `.`・scheme・port・path・userinfo・wildcard・IP literal（`127.1`・`0x7f.1` のように WHATWG URL が IPv4 として解析するものを含む。`receipt.example.123` のように数で終わっても IPv4 として解析されない名前は IP literal ではないので、この理由では拒否しない）・`localhost`・`*.localhost`・`*.local` を含まない。重複は 1 つにまとめる。`api` の service variable にし、Web・Email Worker・Reconciliation Worker・Migrator には置かない（Worker は読まず、置かれても起動を拒否しない）。
