@@ -335,6 +335,7 @@ describe("TC-REL-PAY-019-006 when an expired Event asks Stripe, and what it pass
         ["state_changed", retryable("PAYMENT_STATE_UNCONFIRMED")],
         ["ignored", ignored],
         ["unavailable", retryable("DATABASE_TEMPORARY_FAILURE")],
+        ["commit_unknown", retryable("DATABASE_TEMPORARY_FAILURE")],
       ] as const)
         expect(await run(() => paid(session), status)).toEqual(verdict("NO_VERDICT", outcome));
     for (const kind of ["TEMPORARY_FAILURE", "BLOCKED", "UNKNOWN_RESULT"])
@@ -342,8 +343,24 @@ describe("TC-REL-PAY-019-006 when an expired Event asks Stripe, and what it pass
         ["state_changed", retryable("STRIPE_TEMPORARY_FAILURE")],
         ["ignored", ignored],
         ["unavailable", retryable("STRIPE_TEMPORARY_FAILURE")],
+        ["commit_unknown", retryable("STRIPE_TEMPORARY_FAILURE")],
       ] as const)
         expect(await run(() => ({ kind }), status)).toEqual(verdict("NO_VERDICT", outcome));
+  });
+
+  it("TC-REL-PAY-019-006 an answer or a failure after the soft budget starts no transaction", async () => {
+    for (const answer of [
+      { kind: "TEMPORARY_FAILURE" },
+      paid({ status: "expired", paymentStatus: "unpaid" }),
+      paid({}),
+    ]) {
+      const t = rig({}, () => {
+        t.clock.now = SOFT;
+        return answer;
+      });
+      expect((await t.run(EXPIRED)).outcome).toEqual(retryable("PROCESSING_BUDGET_EXCEEDED"));
+      expect(t.methods()).toEqual(["readContext", "stripe", "finalize"]);
+    }
   });
 
   it("TC-REL-PAY-019-006 ignored, changed and unsupported results", async () => {

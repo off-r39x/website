@@ -344,12 +344,13 @@ export function createStripeEventSettlement(deps: StripeEventSettlementDeps) {
     const failed = async (
       failure: WebhookWriteFailure,
       attempted: Attempted = {},
+      code: WebhookRetryableCode = "DATABASE_TEMPORARY_FAILURE",
     ): Promise<WebhookSettlementOutcome> => {
       switch (failure.status) {
         case "receipt_superseded":
           return { receipt: null, kind: "superseded" };
         case "unavailable":
-          return temporary("DATABASE_TEMPORARY_FAILURE");
+          return temporary(code);
         case "constraint_violation":
           return save("DATABASE_CONSTRAINT_VIOLATION");
         case "commit_unknown": {
@@ -357,7 +358,7 @@ export function createStripeEventSettlement(deps: StripeEventSettlementDeps) {
           const unknown = (superseded: boolean) =>
             ({ receipt: null, kind: "unknown_result", superseded, correlation }) as const;
           try {
-            const saved = await temporary("DATABASE_TEMPORARY_FAILURE");
+            const saved = await temporary(code);
             if (saved.receipt === "FAILED_RETRYABLE") return saved;
             return unknown(saved.receipt === null && saved.kind === "superseded");
           } catch {
@@ -460,6 +461,8 @@ export function createStripeEventSettlement(deps: StripeEventSettlementDeps) {
         else if (session.status === "complete" && session.paymentStatus === "paid")
           observation = "COMPLETE_PAID";
         else undecided = "PAYMENT_STATE_UNCONFIRMED";
+        // The budget is spent: no transaction can start any more.
+        if (now() >= input.softDeadlineAt) return temporary(undecided);
       }
       const done = await store.settleExpired(
         { checkoutSessionId: sessionId, observation, receipt },
@@ -474,16 +477,14 @@ export function createStripeEventSettlement(deps: StripeEventSettlementDeps) {
           return recorded(done, undefined);
         case "state_changed":
           return temporary(undecided);
-        case "unavailable":
-          // SPEC-160 OBS-WHK-007: the failure of Stripe comes before the one of the database.
-          return temporary(
-            undecided === "STRIPE_TEMPORARY_FAILURE" ? undecided : "DATABASE_TEMPORARY_FAILURE",
-          );
         case "release_unsupported":
           // Never a terminal result: the Order would keep its Hold with nothing left to release it.
           return save("UNEXPECTED_INTERNAL_ERROR");
         default:
-          return failed(done);
+          // SPEC-160 OBS-WHK-007: the failure of Stripe comes before the one of the database.
+          return undecided === "STRIPE_TEMPORARY_FAILURE"
+            ? failed(done, {}, undecided)
+            : failed(done);
       }
     };
 

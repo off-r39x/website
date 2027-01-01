@@ -61685,7 +61685,9 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": ["The other rows of the expired table"],
-      "expected_db_postconditions": ["IGNORED or FAILED_RETRYABLE; nothing but the Receipt changes"],
+      "expected_db_postconditions": [
+        "IGNORED or FAILED_RETRYABLE: nothing but the Receipt changes; an Order that is PREPARED under the lock: Order and Receipt REVIEW_REQUIRED with one Case"
+      ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
       "sensitivity_class": "synthetic",
