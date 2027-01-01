@@ -114,10 +114,11 @@ export type WebhookConfirmResult =
   | WebhookWriteFailure;
 
 /**
- * What the read-only lookup of an expired Event's Session showed. `NOT_READ` when none was made (the Order was not
- * AWAITING_PAYMENT in the read without a lock, or the Binding was not active). A lookup that proves neither never reaches the store.
+ * What the read-only lookup of an expired Event's Session showed. `NO_VERDICT` when none was made (the Order was not
+ * AWAITING_PAYMENT in the read without a lock, or the Binding was not active), when it failed, and when it proves neither: the
+ * State under the lock decides all the same, and only an Order that still is AWAITING_PAYMENT waits for the next delivery.
  */
-export type ExpiredSessionObservation = "EXPIRED_UNPAID" | "COMPLETE_PAID" | "NOT_READ";
+export type ExpiredSessionObservation = "EXPIRED_UNPAID" | "COMPLETE_PAID" | "NO_VERDICT";
 
 export type WebhookExpiryResult =
   /** The Order became EXPIRED, its resources were released and the Receipt is PROCESSED. */
@@ -448,15 +449,17 @@ export function createStripeEventSettlement(deps: StripeEventSettlementDeps) {
       sessionId: string,
       context: CheckoutSettlementContext,
     ): Promise<WebhookSettlementOutcome> => {
-      let observation: ExpiredSessionObservation = "NOT_READ";
+      let observation: ExpiredSessionObservation = "NO_VERDICT";
+      // Why there is no verdict. It is the result only while the Order still waits for the payment under the lock.
+      let undecided: WebhookRetryableCode = "ORDER_STATE_CHANGED";
       if (context.bindingActive && context.orderState === "AWAITING_PAYMENT") {
         const session = await payments.checkoutPayment(sessionId, soft);
-        if (session.kind !== "FOUND") return temporary("STRIPE_TEMPORARY_FAILURE");
-        if (session.status === "expired" && session.paymentStatus === "unpaid")
+        if (session.kind !== "FOUND") undecided = "STRIPE_TEMPORARY_FAILURE";
+        else if (session.status === "expired" && session.paymentStatus === "unpaid")
           observation = "EXPIRED_UNPAID";
         else if (session.status === "complete" && session.paymentStatus === "paid")
           observation = "COMPLETE_PAID";
-        else return temporary("PAYMENT_STATE_UNCONFIRMED");
+        else undecided = "PAYMENT_STATE_UNCONFIRMED";
       }
       const done = await store.settleExpired(
         { checkoutSessionId: sessionId, observation, receipt },
@@ -470,7 +473,12 @@ export function createStripeEventSettlement(deps: StripeEventSettlementDeps) {
         case "review_required":
           return recorded(done, undefined);
         case "state_changed":
-          return temporary("ORDER_STATE_CHANGED");
+          return temporary(undecided);
+        case "unavailable":
+          // SPEC-160 OBS-WHK-007: the failure of Stripe comes before the one of the database.
+          return temporary(
+            undecided === "STRIPE_TEMPORARY_FAILURE" ? undecided : "DATABASE_TEMPORARY_FAILURE",
+          );
         case "release_unsupported":
           // Never a terminal result: the Order would keep its Hold with nothing left to release it.
           return save("UNEXPECTED_INTERNAL_ERROR");

@@ -61297,7 +61297,7 @@
       "fault_points": [],
       "expected_http": null,
       "expected_domain_postconditions": [
-        "Stripe is asked only for an AWAITING_PAYMENT Order on an active Binding; only expired and unpaid, or complete and paid, reach the transaction"
+        "Stripe is asked only for an AWAITING_PAYMENT Order on an active Binding; only expired and unpaid, or complete and paid, are its verdict; without one the State under the lock still decides"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": ["At most one lookup"],

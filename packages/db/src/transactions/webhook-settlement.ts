@@ -144,7 +144,7 @@ type ExpiryWork = Exclude<WebhookExpiryResult, WebhookWriteFailure>;
 async function expire(
   client: PoolClient,
   sessionId: string,
-  observation: "EXPIRED_UNPAID" | "COMPLETE_PAID" | "NOT_READ",
+  observation: "EXPIRED_UNPAID" | "COMPLETE_PAID" | "NO_VERDICT",
 ): Promise<{
   result: ExpiryWork;
   finish: "PROCESSED" | "IGNORED" | "REVIEW_REQUIRED" | null;
@@ -166,7 +166,7 @@ async function expire(
     return { result: { status: "ignored" }, finish: "IGNORED" };
   }
   if (observation === "COMPLETE_PAID") return review(locked, "EXPIRED_EVENT_SESSION_PAID");
-  if (observation === "NOT_READ") return { result: CHANGED, finish: null };
+  if (observation === "NO_VERDICT") return { result: CHANGED, finish: null };
   if (!RELEASABLE.includes(order.purpose))
     return { result: { status: "release_unsupported" }, finish: null };
   // PAY-FLR-003: the verdict is about this Session. A later Attempt may still be paid. Attempts are created under the Order lock.
@@ -334,7 +334,7 @@ export function createWebhookSettlementRepository(pool: Pool): WebhookSettlement
       const sessionId = sessionIdOf(input.checkoutSessionId);
       const receipt = checkReceipt(input.receipt);
       const { observation } = input;
-      if (!["EXPIRED_UNPAID", "COMPLETE_PAID", "NOT_READ"].includes(observation))
+      if (!["EXPIRED_UNPAID", "COMPLETE_PAID", "NO_VERDICT"].includes(observation))
         throw new RangeError("observation is unknown");
       return write<ExpiryWork>(
         receipt,

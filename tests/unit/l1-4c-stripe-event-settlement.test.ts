@@ -295,7 +295,7 @@ describe("TC-PAY-WHK-015-001 what the confirmation answers decides the result of
 });
 
 describe("TC-REL-PAY-019-006 when an expired Event asks Stripe, and what it passes on (REL-PAY-019, PAY-FLR-003)", () => {
-  it("TC-REL-PAY-019-006 only an AWAITING_PAYMENT Order on an active Binding is looked up; otherwise NOT_READ", async () => {
+  it("TC-REL-PAY-019-006 only an AWAITING_PAYMENT Order on an active Binding is looked up; otherwise NO_VERDICT", async () => {
     for (const over of [
       ...["PREPARED", "REVIEW_REQUIRED", "CONFIRMED", "PAYMENT_FAILED", "CANCELED", "EXPIRED"].map(
         (orderState) => ({ orderState }),
@@ -305,29 +305,45 @@ describe("TC-REL-PAY-019-006 when an expired Event asks Stripe, and what it pass
       const t = rig({ readContext: () => ({ status: "found", context: context(over) }) });
       await t.run(EXPIRED);
       expect(t.methods()).toEqual(["readContext", "settleExpired"]);
-      expect(t.calls[1]?.input).toMatchObject({ observation: "NOT_READ" });
+      expect(t.calls[1]?.input).toMatchObject({ observation: "NO_VERDICT" });
     }
   });
 
-  it("TC-REL-PAY-019-006 expired and unpaid, or complete and paid, reach the transaction; anything else is a temporary failure", async () => {
-    const run = async (session: Partial<CheckoutPaymentSession>) => {
-      const t = rig({}, () => paid(session));
+  it("TC-REL-PAY-019-006 expired and unpaid, or complete and paid, are the verdict of the transaction; anything else reaches it without one and is a temporary failure only while the Order still waits", async () => {
+    const run = async (answer: Parameters<typeof rig>[1], status: string) => {
+      const t = rig({ settleExpired: () => ({ status }) }, answer);
       const { outcome } = await t.run(EXPIRED);
-      const sent = t.calls.find((call) => call.method === "settleExpired")?.input as
-        | { observation: string }
-        | undefined;
-      return sent?.observation ?? outcome;
+      return [t.calls[2]?.input, outcome];
     };
-    expect(await run({ status: "expired", paymentStatus: "unpaid" })).toBe("EXPIRED_UNPAID");
-    expect(await run({})).toBe("COMPLETE_PAID");
+    const verdict = (observation: string, outcome: object) => [
+      expect.objectContaining({ observation }),
+      outcome,
+    ];
+    const ignored = { receipt: "IGNORED" };
+    expect(
+      await run(() => paid({ status: "expired", paymentStatus: "unpaid" }), "ignored"),
+    ).toEqual(verdict("EXPIRED_UNPAID", ignored));
+    expect(await run(() => paid({}), "ignored")).toEqual(verdict("COMPLETE_PAID", ignored));
     for (const session of [
       { status: "open", paymentStatus: "unpaid" },
       { status: "expired", paymentStatus: "paid" },
       { status: "expired", paymentStatus: "no_payment_required" },
       { status: "complete", paymentStatus: "unpaid" },
       { status: null },
-    ])
-      expect(await run(session)).toEqual(retryable("PAYMENT_STATE_UNCONFIRMED"));
+    ] as const)
+      for (const [status, outcome] of [
+        ["state_changed", retryable("PAYMENT_STATE_UNCONFIRMED")],
+        ["ignored", ignored],
+        ["unavailable", retryable("DATABASE_TEMPORARY_FAILURE")],
+      ] as const)
+        expect(await run(() => paid(session), status)).toEqual(verdict("NO_VERDICT", outcome));
+    for (const kind of ["TEMPORARY_FAILURE", "BLOCKED", "UNKNOWN_RESULT"])
+      for (const [status, outcome] of [
+        ["state_changed", retryable("STRIPE_TEMPORARY_FAILURE")],
+        ["ignored", ignored],
+        ["unavailable", retryable("STRIPE_TEMPORARY_FAILURE")],
+      ] as const)
+        expect(await run(() => ({ kind }), status)).toEqual(verdict("NO_VERDICT", outcome));
   });
 
   it("TC-REL-PAY-019-006 ignored, changed and unsupported results", async () => {

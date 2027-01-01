@@ -685,6 +685,30 @@ describe("TC-REL-PAY-019-003 the other rows of the expired table (REL-PAY-019, P
     );
   });
 
+  it("TC-REL-PAY-019-003 the Order left AWAITING_PAYMENT while Stripe was asked, and Stripe failed or proved nothing: the State under the lock decides", async () => {
+    for (const answer of ["failed", "open"] as const)
+      for (const state of ["CANCELED", "EXPIRED", "PAYMENT_FAILED", "PREPARED"] as const) {
+        const order = await seedConfirmationOrder(admin);
+        const receipt = await seedReceipt(admin, order.sessionId);
+        const { outcome } = await settleWith(
+          store,
+          lookupOf(
+            answer === "failed"
+              ? { kind: "TEMPORARY_FAILURE" }
+              : await paidSessionOf(admin, order, { status: "open", paymentStatus: "unpaid" }),
+            async () => void (await setOrderState(admin, order.ref, state)),
+          ),
+          settlementInput(order.sessionId, receipt, EXPIRED),
+        );
+        const after = await observeOne(admin, order);
+        const ignored = state !== "PREPARED";
+        expect(outcome.receipt).toBe(ignored ? "IGNORED" : "REVIEW_REQUIRED");
+        expect(after.receipts[0]).toMatchObject({ state: outcome.receipt, last_error_code: null });
+        expect(after.orders[0]?.state).toBe(ignored ? state : "REVIEW_REQUIRED");
+        expect(after.cases).toHaveLength(ignored ? 0 : 1);
+      }
+  });
+
   it("TC-REL-PAY-019-003 paid, and the Order is CONFIRMED or REVIEW_REQUIRED under the lock: IGNORED without a Case", async () => {
     for (const state of ["CONFIRMED", "REVIEW_REQUIRED"] as const) {
       const order = await seedConfirmationOrder(admin, { state });
@@ -726,7 +750,7 @@ describe("TC-REL-PAY-019-003 the other rows of the expired table (REL-PAY-019, P
     const receipt = await seedReceipt(admin, order.sessionId);
     const input = { checkoutSessionId: order.sessionId, receipt };
     const before = await observeOne(admin, order);
-    expect(await store.settleExpired({ ...input, observation: "NOT_READ" }, limits())).toEqual({
+    expect(await store.settleExpired({ ...input, observation: "NO_VERDICT" }, limits())).toEqual({
       status: "state_changed",
     });
     await admin.query(
