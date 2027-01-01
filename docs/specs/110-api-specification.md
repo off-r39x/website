@@ -1449,16 +1449,24 @@ Raw tokenはerror details / log / analyticsへ出さない。lookup前にpurpose
 
 Capability `karaoke_checkin.execute`。
 
-Entry共通処理（§37 の処理順）に加えて:
+処理順は §37 の手順1〜14と同じ並びとし、次の手順は、§37 の内容の代わりに右の内容で行う（§37 の内容に加えて行うのではない）。表にない手順は §37 のとおりとする。
 
-- purpose=`krk`
-- Ticket `FOR UPDATE` → Reservation row
-- Reservation `CONFIRMED`
-- current instant ∈ `[usage_start - 10m, usage_end)`
+| §37 の手順 | Karaokeでの内容 |
+|---|---|
+| 3 | `karaoke_checkin.execute` のcapability evaluation |
+| 4 | QR format、payloadのpurpose（`krk`） |
+| 6 | Token relationのpurpose（`KARAOKE`）+ Karaoke Ticket type |
+| 8 | Karaoke Ticketのcurrent state |
+| 9 | Karaoke Ticket row `FOR UPDATE` → Reservation row |
+| 10 | Token・Ticket State・Check-in・Reservation（`CONFIRMED`）・利用時間の条件を再検証 |
+| 11 | Karaoke Ticketの `VALID -> USED` |
+| 12 | Karaoke Check-in insertと成功のAudit insert（`SPEC-160` §36.1） |
+
+- 利用時間の条件: current instant ∈ `[usage_start - 10m, usage_end)`
 - cutoff=`usage_end`
 - cancellation / check-in raceはTicket rowを最初にlockして直列化
 
-§37 の処理順の下の規則のうち、token materialを復元しないこと、不整合のCase（`SPEC-150` `REL-REC-024`）、Auditの範囲は、Entryだけの規則である。Karaokeでの扱いは、本Operationを実装する前に定める（`UCR-080-001`）。Entry受付期間（`SPEC-080` `TQR-CHK-017`）はKaraokeに適用しない。
+§37 の処理順の中と下の規則のうち、lockの前に終端の結果を返すこと（手順8）、複数の条件の優先順位（`SPEC-080` §21）、token materialを復元しないこと、不整合のCase（`SPEC-150` `REL-REC-024`）、Auditの範囲（`SPEC-160` §37）は、Entryだけの規則である。Karaokeでの扱いは、本Operationを実装する前に定める（`UCR-080-001`）。入場権有効期間とEntry受付期間（`SPEC-080` `TQR-CHK-017`）はKaraokeに適用しない。
 
 ## 39. Canonical Check-in response
 
@@ -2587,7 +2595,7 @@ Connection failure / timeout等でtransaction commitの成否が不明な場合:
 - new Business Causeを作らない。
 - response `503 DATABASE_TEMPORARY_FAILURE`。
 - Client retry時は、記録（§18.1）を作るOperation（`API-IDM-003` の対象）ではsame Idempotency-Key + Domain Business Cause lookupで既存commit有無を再判定する。記録は業務更新と同じtransactionなので、commitの成否が不明でも「記録だけがある」状態は生じない。記録を作らないOperationは、§52 のDomain idempotency（各Operationの既存の照合契約）で再判定し、存在しない記録を前提にしない。Check-inはTicket `USED` とexactly one Check-inを再取得して `ALREADY_USED` へ収束する（§39、`SPEC-150` `REL-RTY-013`・`REL-TQR-009`）。
-- Entry Check-inは、503を返す前に、新しい接続による照合を1回行い、自分のCheck-inを確認できた場合は `CHECKED_IN` を返す（`SPEC-080` `TQR-OUT-008`）。確認できない場合は503とし、次のscanが上の規則で収束する。
+- Entry Check-inは、503を返す前に、新しい接続による照合を1回行う（`SPEC-080` `TQR-OUT-008`）。Ticketが `USED` で、対応Check-inが自分の作成した行だけなら `CHECKED_IN`、別の要求の作成した1件だけなら `ALREADY_USED` を返す。それ以外（照合できない場合を含む）は503とし、次のscanが上の規則で収束する。
 
 `COMMIT` より前の文の `57014` は、serverが応答したerrorでありcommitされていないので、本節に当たらない（応答は同じ `503 DATABASE_TEMPORARY_FAILURE`。分類は §50）。`COMMIT` への `57014` は、本節のcommitの成否が不明な場合に当たる（§50）。
 
@@ -3582,7 +3590,7 @@ retry count / backoff / queue / operator RunbookはSPEC-150。本書§48.5はSPE
 
 ### UCR-080-001 — INCORPORATED（SPEC-080起票）
 
-- **Status:** `INCORPORATED`（本改訂 v2.49.0。プロジェクト所有者の決定、2027-01-01）。§21 の `OUTSIDE_CHECKIN_WINDOW` の意味にEntryを加え、§37 にlockの後の再検証、復元しないこと、Roleの再確認、不整合のCase、成功のAuditを、§38 にKaraokeへ及ばない範囲を、§39 と §51 に `COMMIT` の結果が不明な場合の照合を加え、§61 Acceptance 81 を足した。Operation、Capability、error code、outcomeとHTTPの対応は変えない。要求・理由・検討した別案は `SPEC-080` §69 `UCR-080-001` に記録した。
+- **Status:** `INCORPORATED`（本改訂 v2.49.0。プロジェクト所有者の決定、2027-01-01）。§21 の `OUTSIDE_CHECKIN_WINDOW` の意味にEntryを加え、§37 にlockの後の再検証、復元しないこと、Roleの再確認、不整合のCase、成功のAuditを、§38 にKaraokeで置き換える手順とKaraokeへ及ばない範囲を、§39 と §51 に `COMMIT` の結果が不明な場合の照合を加え、§61 Acceptance 81 を足した。Operation、Capability、error code、outcomeとHTTPの対応は変えない。要求・理由・検討した別案は `SPEC-080` §69 `UCR-080-001` に記録した。
 
 ### UCR-070-004 — INCORPORATED（SPEC-070起票）
 
