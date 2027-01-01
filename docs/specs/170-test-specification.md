@@ -1536,7 +1536,8 @@ Stripe Webhookのevent（`SPEC-160` §30.2 `OBS-WHK-006`〜`008`、`UCR-160-009`
 - `OBS-WHK-007` の3つの表の各行で（2行に当たる場合は上の行の値になることを含む）、出力するevent、件数、`level`・`result`・`failure_class`・`error_code`、`webhook_processing_result`、`webhook_duplicate` が一致する
 - event固有の項目を他のevent（`webhook.stripe.rejection_aggregate` を含む）で出力しようとすると拒否し、`webhook_event_type` は購読しないtypeを `UNSUBSCRIBED` とする
 - 金額・通貨の4項目は、Stripeの照会の結果から `SESSION_AMOUNT_MISMATCH`・`SESSION_CURRENCY_MISMATCH` を判定したrequestの `processing_completed` に、結果を問わず出る。Reviewのcommitを確認できた場合、hard deadlineで応答した後にReviewがcommitした場合、そのCOMMITの成否が不明の場合、条件付き更新が0行の場合、`FAILED_RETRYABLE` の場合のそれぞれで確かめる。判定していないrequestと他のeventでは出ない
-- 金額・通貨の違うSessionの照会の結果を、soft budgetを過ぎてから（hard deadlineの応答の前と後のそれぞれで）得た場合は、不一致を判定しない。業務のtransactionを始めず、Reviewをcommitせず、`processing_completed` に4項目を出さず、Receiptを更新できれば `FAILED_RETRYABLE` とする。同じEventの再送で、soft budgetまでに得た結果から判定し、4項目を出す
+- 金額・通貨の違うSessionで、判定を始める時点がsoft budgetを過ぎた場合は、不一致を判定しない。次の遅れのそれぞれを、処理がhard deadlineの応答の前に再開する場合と後に再開する場合で再現する: (a) 照会の結果が遅れて届く。(b) 照会の結果をsoft budgetまでに得た後、判定を始めるまでの処理が遅れる。(c) lockなしのPayment Binding・Order・Checkout Attemptの読取りが遅れる（読取りを照会の前に行う実装でも後に行う実装でも）。どの場合も、業務のtransactionを始めず、Reviewをcommitせず、`processing_completed` に4項目を出さず、Receiptを更新できれば `FAILED_RETRYABLE` とする。同じEventの再送で、soft budgetまでに判定を始め、4項目を出す
+- soft budgetまでに判定した後に、業務のtransactionの開始の前または途中でsoft budgetまたはhard deadlineを過ぎた場合は、`processing_completed` に4項目を出す
 - raw body、署名、Secret、URL、metadataの値、顧客の氏名・Email・住所・カード情報が出ない
 - `correlation_failed` の対象（`PAYMENT_BINDING_UNRESOLVED`・`REFUND_RECORD_UNRESOLVED`・`SESSION_CORRELATION_MISMATCH`）では、hard deadlineで応答した後に `REVIEW_REQUIRED` がcommitした場合と、そのCOMMITの成否が不明でその後も確かめられない場合も、`correlation_failed` が1件出る。成立していなかったと確かめて `FAILED_RETRYABLE` を保存した場合は出ない
 - それ以外の理由で `REVIEW_REQUIRED` になる場合（`SESSION_AMOUNT_MISMATCH`・`SESSION_CURRENCY_MISMATCH`・`BINDING_NOT_ACTIVE` など）と、Payment Bindingのない `checkout.session.expired`（`IGNORED`）では、どの時点でcommitしても `correlation_failed` が出ない
