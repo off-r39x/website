@@ -1173,7 +1173,7 @@ Check-in rowはImmutable Business Event。UPDATE / DELETEをBusiness APIから�
 成功transaction:
 
 1. StaffのBusiness Profile（`FOR KEY SHARE`）とactiveなStaff Role Assignment（`FOR SHARE`）、Ticket row `FOR UPDATE` の順にlock。
-2. lockの後に、別の文（新しいsnapshot）でToken・Ticket State・Check-in・expiry predicate・Offeringの受付期間（`SPEC-080` `TQR-CHK-017`）を再評価。lockした文と同じ文で読んだCheck-inは、待つ前のsnapshotの値になりうるため使わない。
+2. lockの後に、別の文（新しいsnapshot）でToken・Ticket State・Check-in・expiry predicate・Offeringの受付期間（`SPEC-080` `TQR-CHK-017`）を再評価。時刻は `transaction_timestamp()` とし、lock待ちの後の時刻を使わない（同 `TQR-CHK-019`）。lockした文と同じ文で読んだCheck-inは、待つ前のsnapshotの値になりうるため使わない。
 3. `UPDATE entry_tickets SET state='USED' ... WHERE id=? AND state='VALID'`。
 4. 1 row更新できた場合だけ、Check-inと成功のAudit（`SPEC-160` §36.1）をINSERT。
 5. unique `entry_ticket_id` がsecondary defense。

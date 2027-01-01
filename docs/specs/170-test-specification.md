@@ -1039,6 +1039,7 @@ Entry / Karaoke両方で:
 Entryでは、さらに次を確かめる（`UCR-080-001`）。
 
 - Entry受付期間の開始・終了のjust-before / exact / just-after（片方または両方が `NULL` の場合を含む）。期間の外は `OUTSIDE_CHECKIN_WINDOW` でTicketは `VALID` のまま（`SPEC-080` `TQR-CHK-017`〜`019`）
+- Ticketのlockを待つ間に境界をまたぐ場合（`SPEC-080` `TQR-CHK-019`）: 終了の前に開始したtransactionは受け付け、`checked_in_at` は終了の前になる。開始の前に開始したtransactionは `OUTSIDE_CHECKIN_WINDOW` となり、次のscanで受け付けられる
 - 成立1件につきAudit 1行。`ALREADY_USED` と認可後の拒否ではAuditを書かない。Audit insertの失敗でTicketは `VALID` のまま、Check-inは0件（`SPEC-160` §37）
 - 材料を復元できないTokenでも、lookup digestが一致すれば受付が成立する（`SPEC-080` §42）
 - `COMMIT` の応答だけが失われた場合の照合: 自分のCheck-inなら `CHECKED_IN`、別のCheck-inなら `ALREADY_USED`、確認できなければ一時障害（`SPEC-080` `TQR-OUT-008`）

@@ -543,7 +543,7 @@ Authoritative Check-in operationは論理的に次の順序で実行する。
 7. Ticket current state確認
 8. Ticket OwnerはTicket relationから導出し、Staff入力Ownerで差し替えない
 9. Karaokeの場合はReservationを一意に解決しcurrent state確認
-10. 受付に必要な現在時刻条件をServer-sideで評価
+10. 受付に必要な現在時刻条件をServer-sideで評価（Entryの「現在時刻」は `TQR-CHK-019` の判定時刻）
 11. Ticket `VALID -> USED` とCheck-in record作成を同一atomic business operationとして試行
 12. CommitできたRequestだけを初回Check-in成功とする
 13. Commit後の結果をStaffへ返す
@@ -609,7 +609,15 @@ Entry Check-inは次をすべて満たす場合だけ成立する。
 
 **TQR-CHK-018:** `checkin_opens_at`・`checkin_closes_at` の一方が `NULL` の場合はその側を制限せず、両方が `NULL` の場合は受付期間による制限をしない。Staff Role・Administrator Roleによって受付期間を回避できない。
 
-**TQR-CHK-019:** Entry Check-inの時刻の条件（入場権有効期間とEntry受付期間）は、Check-inを記録するtransactionの `transaction_timestamp()` で判定する。Check-inの成立時刻と同じ値なので、記録された成立時刻は必ず期間内になる。期間の値は、Ticketをlockした後に読んだ値を使う。
+**TQR-CHK-019:** Entry Check-inの時刻の条件（入場権有効期間とEntry受付期間）は、Check-inを記録するtransactionの `transaction_timestamp()`（transactionの開始時刻）で判定する。Check-inの成立時刻（`checked_in_at`）と同じ値なので、記録された成立時刻は必ず期間内になる。期間の値は、Ticketをlockした後に読んだ値を使う。
+
+この判定時刻を、§21 手順10・§23・§65 の「現在時刻」とし、lockを取得した後の時刻で判定し直さない。lock待ちなどの間に期間の境界をまたいだ場合は、次のとおりとする。
+
+- 終了の前に開始したtransactionは、終了の後にlockを取得しても受け付ける。終了時刻ちょうど以後に開始したtransactionは受け付けない。
+- 開始の前に開始したtransactionは、開始の後にlockを取得しても `OUTSIDE_CHECKIN_WINDOW` とする。次のscanで受け付けられる。
+- 自動retry（`SPEC-150` `REL-DB-001`）は新しいtransactionなので、そのtransactionの開始時刻で判定する。
+
+開始時刻と判定の時点の差は、transactionの上限（`SPEC-150` §9）を超えない。
 
 ---
 
@@ -1387,7 +1395,7 @@ UIがServer-side purpose / permission / Ticket state checkを代替してはな�
 16. Check-in成功後のreload / rescanで重複利用を成立させない。
 17. transaction failure時にTicketだけ `USED` またはCheck-inだけ存在する部分成功を残さない。
 18. Ticket `USED` とCheck-in relationが矛盾する場合は自動で帳尻を合わせずReviewへ送る。
-19. Entry受付期間の開始の前と、終了時刻ちょうど以後は、`OUTSIDE_CHECKIN_WINDOW` となりTicketは `VALID` のまま残る。開始時刻ちょうどは受付できる（`TQR-CHK-017`〜`019`）。
+19. Entry受付期間の開始の前と、終了時刻ちょうど以後は、`OUTSIDE_CHECKIN_WINDOW` となりTicketは `VALID` のまま残る。開始時刻ちょうどは受付できる。判定時刻はtransactionの開始時刻であり、lock待ちの間に境界をまたいでも変わらない（`TQR-CHK-017`〜`019`）。
 20. `COMMIT` の応答だけが失われても、その要求のCheck-inを確認できれば `CHECKED_IN` となり、Check-inは1件である（`TQR-OUT-008`）。
 
 ---
@@ -1477,11 +1485,12 @@ UIがServer-side purpose / permission / Ticket state checkを代替してはな�
   5. `COMMIT` の結果が不明な場合は、新しい接続で1回だけ照合し、自分のCheck-inを確認できた場合だけ `CHECKED_IN`、別の要求のCheck-inが1件と確認できた場合は `ALREADY_USED` とする。どちらとも判定できない場合は一時障害とし、Caseを作らない（`SPEC-150` `REL-DB-008` の例外）。
   6. 判定の優先順位を定め、lockの前に終端の結果を返してよいことと、lockの後に別の文で読み直すことを明記する。
   7. 入場権有効期間の開始（`valid_from`）の前は `OUTSIDE_CHECKIN_WINDOW` とする。
+  8. 時刻の条件はtransactionの開始時刻で判定し、lock待ちの間に境界をまたいでも判定し直さない（`TQR-CHK-019`）。Pull Request #229 のレビューを受けて、またいだ場合の扱いを明記した。
 - 理由: (1) 受付期間を設定しても効かないと、設定の意味がない。終了時刻はAdministratorが変更できるため、終了後を `TICKET_EXPIRED` にすると、延長で再び使えるTicketを期限切れと案内する。(2) digestはpayload全体のHMACなので、一致すれば提示されたQRが正しいことは確かめられている。復元を求めると、表示用の暗号鍵や材料の障害だけで正しいQRの受付が止まる。(3) `ALREADY_USED` は何も変えず、先に成立した受付は成功のAuditから追える。(4)(5)(6) 5で判定できない場合を除き、既存の規則（`SPEC-150` `REL-REC-007`・`REL-REC-008`・`REL-DB-006`〜`008`、本書 `TQR-OUT-005`・`TQR-CAN-002`）の当てはめである。(7) まだ使えない期間を表すoutcomeはほかになく、`TICKET_EXPIRED` は終わったことを表す。
 - 変更しない場合の影響: 受付期間の外でも入場できる。scanの判定が実装者の解釈に依存する。不整合を検出しても同じCaseへ収束できない。`COMMIT` の応答だけが失われた場合に、いま受け付けた利用者へ「使用済み」と案内する。
 - 影響を受ける可能性がある仕様書: 上の対象のほかにはない。`SPEC-110` `API-TKT-001`〜`003` は時刻由来のexpirationを評価しないままとする。`SPEC-090` のKaraokeの受付期間は変えない。
-- 検討した別案: 受付期間の終了後を `TICKET_EXPIRED` とする案（延長と合わず、Ticketの表示の見直しも要る）。受付期間を評価しない案（設定が効かない）。毎回復元する案と、未解決の `TQR_TOKEN_CORRELATION_INCONSISTENT` のCaseがあるTicketを止める案（どちらも、正しいQRを持つ利用者を止める）。`ALREADY_USED` を `NOOP` としてAuditに残す案（再scanのたびにAuditが増える）。
-- 決定の範囲: プロジェクト所有者が選択肢から決めたのは1・2・3である。4〜7は既存の規則の当てはめと、5の `REL-DB-008` の例外であり、本改訂のレビューで確かめる。5で判定できないときにCaseを作らないのは、次のscanがTicketとCheck-inの現在の値で判定し直し、不整合があればそこでCaseを記録するためである。
+- 検討した別案: 受付期間の終了後を `TICKET_EXPIRED` とする案（延長と合わず、Ticketの表示の見直しも要る）。受付期間を評価しない案（設定が効かない）。毎回復元する案と、未解決の `TQR_TOKEN_CORRELATION_INCONSISTENT` のCaseがあるTicketを止める案（どちらも、正しいQRを持つ利用者を止める）。`ALREADY_USED` を `NOOP` としてAuditに残す案（再scanのたびにAuditが増える）。時刻の条件を、lockを取得した後の時刻（`clock_timestamp()`）で判定し、同じ値を `checked_in_at` に保存する案（終了の前に始まった受付を、DBのlock待ちだけを理由に拒否することになる。`checked_in_at` の既定値（`SPEC-100` §26）とKaraokeの受付時間の判定（同 §37）が使う `transaction_timestamp()` とも分かれる）。
+- 決定の範囲: プロジェクト所有者が選択肢から決めたのは1・2・3である。4〜8は既存の規則の当てはめと、5の `REL-DB-008` の例外であり、本改訂のレビューで確かめる。5で判定できないときにCaseを作らないのは、次のscanがTicketとCheck-inの現在の値で判定し直し、不整合があればそこでCaseを記録するためである。
 - 範囲外として残す事項: Karaoke Ticketの不整合のCaseと、Karaoke Check-inのAuditの範囲・復元の要否・複数の条件の優先順位・lockの前に終端の結果を返すことの可否（`SPEC-110` `API-STF-CHK-002` を実装する前に決める）。受付期間をCustomerのTicketの表示に出すこと。不整合を直すOperation。`valid_from`・`valid_until` に値を設定する規則と、`VALID -> EXPIRED` を進める処理。`SPEC-110` §39 のoutcomeを返すenvelopeと一時障害のcode（`API-STF-CHK-001` のrouteを実装する前に決める）。
 
 ### UCR-110-035 — INCORPORATED（SPEC-110起票）
