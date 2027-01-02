@@ -82,6 +82,14 @@ Worker の停止は、新規処理を止めて協調終了を待ち、15秒を�
 - 署名検証の後の拒否の log（`security.fail_closed.triggered`、`webhook_signature`）には、どちらの Secret で検証できたかを `signature_secret_slot`（`CURRENT` / `PREVIOUS`）で残す（`OBS-WHK-005`）。検証できなかった要求には付けない。
 - 現在の状態: 設定の読取りと検証器はあるが、`API-WHK-001` の route はまだ登録していない。route の登録（PR-L1-4c-3）までは、この Secret で受け付ける要求はない。
 
+## Stripe Webhook の業務処理（`REL-PAY-018`、`REL-PAY-019`、`REL-WHK-004`、`REL-WHK-010`）
+
+- 判断は `packages/application/src/payment-webhook.ts` の `createStripeEventSettlement`、DB の transaction は `packages/db/src/transactions/webhook-settlement.ts` が持つ。Checkout Session の照会は transaction の外で行い、照会の後に Order を lock して読み直す。
+- Receipt の結果は、業務の変更と同じ transaction で、読んだ `processing_state` と `updated_at` を条件に更新する。0 行なら、業務の変更も Case も戻す（引き継いだ要求の結果を上書きしない）。
+- 照会と業務の transaction は soft budget（6 秒）、失敗の保存は hard deadline（8 秒）で終わらせる。業務の transaction（`IGNORED`・`REVIEW_REQUIRED` だけの更新を含む）の COMMIT の結果が不明なときは、同じ条件の更新で確かめ、1 行なら `FAILED_RETRYABLE`、そうでなければ不明（`unknown_result`）のまま返す。
+- `FAILED_RETRYABLE` の保存（上の確かめる更新を含む）の COMMIT の結果が不明なときは、もう一度は確かめず、不明のまま返す。COMMIT が DB に届いていれば Receipt は `FAILED_RETRYABLE` になり、届いていなければ処理を始めたときの状態（初回と引き継ぎは `RECEIVED`、再処理は `FAILED_RETRYABLE`）のまま残る。`RECEIVED` のまま残った Receipt は、最後の更新から 8 秒を過ぎた後の同じ Event の再送が引き継いで処理する（`SPEC-110` §32 手順9）。手で書き換えない。
+- 現在の状態: route からはまだ呼ばれない（PR-L1-4c-3）。`refund.*` は PR-L1-4c-3 まで、Karaoke の Order の `checkout.session.expired` は枠の解放の実装まで、終端の結果にせず `FAILED_RETRYABLE` にする。Goods を含む Order の支払いは、PR-L1-4e まで確定せず `REVIEW_REQUIRED` になる。
+
 ## Stripe receipt host allowlist（UCR-180-008）
 
 - `STRIPE_RECEIPT_ALLOWED_HOSTS` は API service だけが読む公開設定（Secret ではない）で、Stripe receipt URL の host として許可する正規形の host 名の JSON 配列とする（SPEC-180 v2.10.0 §30.1）。正規形は、小文字 ASCII の英数字と `-` だけの label を `.` でつないだもので、空の label・末尾の `.`・scheme・port・path・userinfo・wildcard・IP literal（`127.1`・`0x7f.1` のように WHATWG URL が IPv4 として解析するものを含む。`receipt.example.123` のように数で終わっても IPv4 として解析されない名前は IP literal ではないので、この理由では拒否しない）・`localhost`・`*.localhost`・`*.local` を含まない。重複は 1 つにまとめる。`api` の service variable にし、Web・Email Worker・Reconciliation Worker・Migrator には置かない（Worker は読まず、置かれても起動を拒否しない）。

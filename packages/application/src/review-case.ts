@@ -279,15 +279,42 @@ export const PAYMENT_CONFIRMATION_CONDITIONS = [
 ] as const;
 /** REL-PAY-017: the table order is the priority (the first that does not hold is used). */
 export type PaymentConfirmationCondition = (typeof PAYMENT_CONFIRMATION_CONDITIONS)[number];
+/** REL-PAY-018, table order (the first that holds is used): what a `completed` Event's Session is checked for before a transaction. */
+export const COMPLETED_SESSION_CONDITIONS = [
+  "BINDING_NOT_ACTIVE",
+  "SESSION_MODE_MISMATCH",
+  "SESSION_AMOUNT_MISMATCH",
+  "SESSION_CURRENCY_MISMATCH",
+  "SESSION_CORRELATION_MISMATCH",
+] as const;
+export type CompletedSessionCondition = (typeof COMPLETED_SESSION_CONDITIONS)[number];
+/** REL-PAY-018: the conditions only a Stripe Webhook records, next to the REL-PAY-017 ones (same reason and key). */
+export const WEBHOOK_REVIEW_CONDITIONS = [
+  ...COMPLETED_SESSION_CONDITIONS,
+  "EXPIRED_EVENT_SESSION_PAID",
+  "ORDER_PREPARED",
+] as const;
+export type WebhookReviewCondition = (typeof WEBHOOK_REVIEW_CONDITIONS)[number];
 
 export const paymentConfirmationCaseInputSchema = z.strictObject({
   orderId,
   paymentBindingId,
   orderRef: lowerUuid,
   epoch: authEpoch,
-  condition: z.enum(PAYMENT_CONFIRMATION_CONDITIONS),
+  condition: z.enum([...PAYMENT_CONFIRMATION_CONDITIONS, ...WEBHOOK_REVIEW_CONDITIONS]),
 });
 export type PaymentConfirmationCaseInput = z.infer<typeof paymentConfirmationCaseInputSchema>;
+
+// SPEC-150 REL-REC-022 (UCR-150-012): the Case of a payment that succeeded for an Order already PAYMENT_FAILED, CANCELED or
+// EXPIRED. The adapter builds `r150:PAY_LATE_SUCCESS_RESOURCE_REUSED:order:<order_ref>:epoch-<n>`, the targets are order_id
+// and payment_binding_id, and details are {}: there is no condition. The caller counts <n> under the Order lock.
+export const latePaymentCaseInputSchema = z.strictObject({
+  orderId,
+  paymentBindingId,
+  orderRef: lowerUuid,
+  epoch: authEpoch,
+});
+export type LatePaymentCaseInput = z.infer<typeof latePaymentCaseInputSchema>;
 
 // SPEC-150 REL-TQR-007 / REL-REC-023 (UCR-110-035): the Case of an ACTIVE QR Token that cannot be reopened with an allowed
 // key version. It has its own input, apart from the generic one: the adapter builds the dedupe key

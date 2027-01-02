@@ -305,6 +305,217 @@ function totalsOf(rows: readonly AllocationRow[]): { ids: string[]; quantities: 
   return { ids, quantities: ids.map((id) => sums.get(id) ?? 0) };
 }
 
+export type CounterShortage = {
+  readonly reasonCode: OrderReleaseReview["reasonCode"];
+  readonly targetRefs: readonly string[];
+  readonly epoch: number;
+};
+
+/**
+ * The release itself, on the caller's transaction, for a caller that already holds the Order row lock and decided that the
+ * Order may move from `from` to `to` (releaseOrderResources, and the Webhook's expiry, REL-PAY-019). `short`: a counter is
+ * below the HELD quantity (REL-REC-018); nothing was changed, and the caller opens the Cases with `openCounterCases` and
+ * commits them. Not exported from the package root.
+ */
+export async function releaseHeldResources(
+  client: PoolClient,
+  order: { readonly id: string; readonly purpose: string },
+  to: OrderReleaseTerminalState,
+  from: readonly OrderReleaseSourceState[],
+): Promise<
+  | {
+      readonly status: "released";
+      readonly row: OrderRow;
+      readonly released: Extract<ReleaseOrderResourcesResult, { status: "released" }>["released"];
+    }
+  | { readonly status: "short"; readonly shortages: readonly CounterShortage[] }
+> {
+  const run = async <Row extends object>(text: string, values: unknown[]): Promise<Row[]> =>
+    (await client.query<Row>(text, values)).rows;
+
+  // 6-8. Every Allocation, ID ascending. A COMMITTED one in an unpaid Order is an inconsistency (PAY-REC-004).
+  const entry = await run<AllocationRow>(
+    `SELECT e.id::text AS id, e.offering_id::text AS target, e.quantity, e.state
+       FROM app.entry_sales_allocations e WHERE e.order_id = $1::bigint ORDER BY e.id FOR UPDATE`,
+    [order.id],
+  );
+  const goods = await run<AllocationRow>(
+    `SELECT a.id::text AS id, a.goods_id::text AS target, a.quantity, a.state
+       FROM app.goods_sales_allocations a
+       JOIN app.goods_order_items gi ON gi.order_item_id = a.goods_order_item_id
+      WHERE gi.order_id = $1::bigint ORDER BY a.id FOR UPDATE OF a`,
+    [order.id],
+  );
+  if ([...entry, ...goods].some((row) => row.state === "COMMITTED"))
+    throw new Error("A COMMITTED Allocation inside an unpaid Order");
+  const heldEntry = entry.filter((row) => row.state === "HELD");
+  const heldGoods = goods.filter((row) => row.state === "HELD");
+
+  // 9-10. Offerings, then Inventories, numeric ID ascending (the id arrays are cast, never compared as text).
+  const offerings = totalsOf(heldEntry);
+  const inventories = totalsOf(heldGoods);
+  type CounterRow = { id: string; ref: string; held: number };
+  let lockedOfferings: CounterRow[] = [];
+  let lockedInventories: CounterRow[] = [];
+  if (offerings.ids.length > 0) {
+    lockedOfferings = await run<CounterRow>(
+      `SELECT o.id::text AS id, o.public_ref::text AS ref, o.held_quantity AS held
+         FROM app.entry_ticket_offerings o WHERE o.id = ANY($1::bigint[]) ORDER BY o.id FOR UPDATE`,
+      [offerings.ids],
+    );
+    if (lockedOfferings.length !== offerings.ids.length) throw new Error("Offering vanished");
+  }
+  if (inventories.ids.length > 0) {
+    lockedInventories = await run<CounterRow>(
+      `SELECT i.goods_id::text AS id, g.public_ref::text AS ref, i.held_quantity AS held
+         FROM app.goods_inventory i JOIN app.goods g ON g.id = i.goods_id
+        WHERE i.goods_id = ANY($1::bigint[]) ORDER BY i.goods_id FOR UPDATE OF i`,
+      [inventories.ids],
+    );
+    if (lockedInventories.length !== inventories.ids.length) throw new Error("Inventory vanished");
+  }
+
+  // 10a. The shortage check (REL-REC-018), after the locks and before any change: a counter below the HELD quantity
+  // of this Order is an inconsistency, not something to repair here (REL-GDS-004, REL-REC-005). Order, Allocations,
+  // counters and Items stay as they are and the Case is committed. A 23514 after this check is a defect and throws.
+  const shortRefs = (
+    locked: readonly CounterRow[],
+    totals: { ids: string[]; quantities: number[] },
+  ) =>
+    locked
+      .filter((row) => row.held < (totals.quantities[totals.ids.indexOf(row.id)] ?? 0))
+      .map((row) => row.ref)
+      .sort();
+  const shortages = [
+    {
+      reasonCode: "ENT_OFFERING_COUNTER_INCONSISTENT",
+      refs: shortRefs(lockedOfferings, offerings),
+    },
+    {
+      reasonCode: "GDS_INVENTORY_COUNTER_INCONSISTENT",
+      refs: shortRefs(lockedInventories, inventories),
+    },
+  ] as const;
+  const short = shortages.filter((shortage) => shortage.refs.length > 0);
+  if (short.length > 0) {
+    // REL-REC-019: <n> = resolved Cases of the same reason and Order + 1, counted under the Order lock.
+    const resolved = await run<{ reason_code: string; resolved: number }>(
+      `SELECT reason_code, count(*)::int AS resolved FROM app.consistency_review_cases
+        WHERE order_id = $1::bigint AND reason_code = ANY($2::text[]) AND resolved_at IS NOT NULL
+        GROUP BY reason_code`,
+      [order.id, short.map((shortage) => shortage.reasonCode)],
+    );
+    return {
+      status: "short",
+      shortages: short.map((shortage) => ({
+        reasonCode: shortage.reasonCode,
+        targetRefs: shortage.refs,
+        epoch: (resolved.find((row) => row.reason_code === shortage.reasonCode)?.resolved ?? 0) + 1,
+      })),
+    };
+  }
+
+  // 11-13. Only the Allocations that are HELD (just locked) move, and only they move a counter (REL-GDS-002).
+  // Entry before Goods; the Goods Order Items follow (step 14).
+  // Both sides: the HELD rows (locked above) become RELEASED, then the counters of their targets are lowered.
+  // Both counter tables are DB-TIM-004 tables: updated_at moves past its old millisecond in the same UPDATE (DB-TIM-003).
+  const lower = async (
+    allocationTable: string,
+    counterTable: string,
+    counterKey: string,
+    held: readonly AllocationRow[],
+    totals: { ids: string[]; quantities: number[] },
+  ): Promise<number> => {
+    if (held.length === 0) return 0;
+    const changed = await client.query(
+      `UPDATE app.${allocationTable} SET state = 'RELEASED', released_at = transaction_timestamp()
+        WHERE id = ANY($1::bigint[]) AND state = 'HELD'`,
+      [held.map((row) => row.id)],
+    );
+    if (changed.rowCount !== held.length) throw new Error("Allocation count mismatch");
+    const counted = await client.query(
+      `UPDATE app.${counterTable} c
+          SET held_quantity = c.held_quantity - v.qty, updated_at = ${advanceUpdatedAtSql("c.updated_at")}
+         FROM unnest($1::bigint[], $2::int[]) AS v(id, qty) WHERE c.${counterKey} = v.id`,
+      [totals.ids, totals.quantities],
+    );
+    if (counted.rowCount !== totals.ids.length) throw new Error("Counter update count mismatch");
+    return held.length;
+  };
+  const released = {
+    entryAllocations: await lower(
+      "entry_sales_allocations",
+      "entry_ticket_offerings",
+      "id",
+      heldEntry,
+      offerings,
+    ),
+    goodsAllocations: await lower(
+      "goods_sales_allocations",
+      "goods_inventory",
+      "goods_id",
+      heldGoods,
+      inventories,
+    ),
+  };
+
+  // 14. The Goods Order Items (UCR-030-003): lock the PENDING_PAYMENT ones in order_item_id order, last of the lock
+  // order, then cancel exactly those. FULFILLABLE and CANCELED Items are left alone.
+  let canceledItems = 0;
+  if (order.purpose === "GOODS_PURCHASE" || order.purpose === "ENTRY_GOODS_PURCHASE") {
+    const pending = await run<{ item: string }>(
+      `SELECT i.order_item_id::text AS item FROM app.goods_order_items i
+        WHERE i.order_id = $1::bigint AND i.state = 'PENDING_PAYMENT'
+        ORDER BY i.order_item_id FOR UPDATE`,
+      [order.id],
+    );
+    if (pending.length > 0) {
+      const changed = await client.query(
+        `UPDATE app.goods_order_items SET state = 'CANCELED', updated_at = transaction_timestamp()
+          WHERE order_item_id = ANY($1::bigint[]) AND state = 'PENDING_PAYMENT'`,
+        [pending.map((row) => row.item)],
+      );
+      if (changed.rowCount !== pending.length) throw new Error("Goods Order Item count mismatch");
+      canceledItems = pending.length;
+    }
+  }
+
+  // 15. The Order last: state and its times only (DB-ORD-001), so "released but PREPARED" cannot commit.
+  const moved = await run<OrderRow>(
+    `UPDATE app.orders o SET state = $2, terminal_at = transaction_timestamp(),
+            updated_at = transaction_timestamp()
+      WHERE o.id = $1::bigint AND o.state = ANY($3::text[]) RETURNING ${ORDER_COLUMNS}`,
+    [order.id, to, [...from]],
+  );
+  const done = moved[0];
+  if (moved.length !== 1 || done === undefined) throw new Error("Order state UPDATE mismatch");
+  return {
+    status: "released",
+    row: done,
+    released: { ...released, goodsOrderItems: canceledItems },
+  };
+}
+
+/** REL-REC-018 / REL-REC-019: one Case per short side (Entry before Goods), opened or converged on. */
+export async function openCounterCases(
+  client: PoolClient,
+  order: { readonly id: string; readonly ref: string },
+  shortages: readonly CounterShortage[],
+): Promise<OrderReleaseReview[]> {
+  const reviews: OrderReleaseReview[] = [];
+  for (const { reasonCode, targetRefs, epoch } of shortages) {
+    const opened = await openOrderReleaseCounterCase(client, {
+      reasonCode,
+      orderId: BigInt(order.id) as OrderId,
+      orderRef: order.ref,
+      epoch,
+      targetRefs: [...targetRefs],
+    });
+    reviews.push({ reasonCode, epoch, ...opened });
+  }
+  return reviews;
+}
+
 export function createOrderReleaseRepository(pool: Pool) {
   async function work(
     client: PoolClient,
@@ -387,180 +598,26 @@ export function createOrderReleaseRepository(pool: Pool) {
       return { status: "payment_check_stale", order: summary };
     }
 
-    // 6-8. Every Allocation, ID ascending. A COMMITTED one in an unpaid Order is an inconsistency (PAY-REC-004).
-    const entry = await run<AllocationRow>(
-      `SELECT e.id::text AS id, e.offering_id::text AS target, e.quantity, e.state
-         FROM app.entry_sales_allocations e WHERE e.order_id = $1::bigint ORDER BY e.id FOR UPDATE`,
-      [order.id],
-    );
-    const goods = await run<AllocationRow>(
-      `SELECT a.id::text AS id, a.goods_id::text AS target, a.quantity, a.state
-         FROM app.goods_sales_allocations a
-         JOIN app.goods_order_items gi ON gi.order_item_id = a.goods_order_item_id
-        WHERE gi.order_id = $1::bigint ORDER BY a.id FOR UPDATE OF a`,
-      [order.id],
-    );
-    if ([...entry, ...goods].some((row) => row.state === "COMMITTED"))
-      throw new Error("A COMMITTED Allocation inside an unpaid Order");
-    const heldEntry = entry.filter((row) => row.state === "HELD");
-    const heldGoods = goods.filter((row) => row.state === "HELD");
-
-    // 9-10. Offerings, then Inventories, numeric ID ascending (the id arrays are cast, never compared as text).
-    const offerings = totalsOf(heldEntry);
-    const inventories = totalsOf(heldGoods);
-    type CounterRow = { id: string; ref: string; held: number };
-    let lockedOfferings: CounterRow[] = [];
-    let lockedInventories: CounterRow[] = [];
-    if (offerings.ids.length > 0) {
-      lockedOfferings = await run<CounterRow>(
-        `SELECT o.id::text AS id, o.public_ref::text AS ref, o.held_quantity AS held
-           FROM app.entry_ticket_offerings o WHERE o.id = ANY($1::bigint[]) ORDER BY o.id FOR UPDATE`,
-        [offerings.ids],
-      );
-      if (lockedOfferings.length !== offerings.ids.length) throw new Error("Offering vanished");
-    }
-    if (inventories.ids.length > 0) {
-      lockedInventories = await run<CounterRow>(
-        `SELECT i.goods_id::text AS id, g.public_ref::text AS ref, i.held_quantity AS held
-           FROM app.goods_inventory i JOIN app.goods g ON g.id = i.goods_id
-          WHERE i.goods_id = ANY($1::bigint[]) ORDER BY i.goods_id FOR UPDATE OF i`,
-        [inventories.ids],
-      );
-      if (lockedInventories.length !== inventories.ids.length)
-        throw new Error("Inventory vanished");
-    }
-
-    // 10a. The shortage check (REL-REC-018), after the locks and before any change: a counter below the HELD quantity
-    // of this Order is an inconsistency, not something to repair here (REL-GDS-004, REL-REC-005). Order, Allocations,
-    // counters and Items stay as they are and the Case is committed. A 23514 after this check is a defect and throws.
-    const shortRefs = (
-      locked: readonly CounterRow[],
-      totals: { ids: string[]; quantities: number[] },
-    ) =>
-      locked
-        .filter((row) => row.held < (totals.quantities[totals.ids.indexOf(row.id)] ?? 0))
-        .map((row) => row.ref)
-        .sort();
-    const shortages = [
-      {
-        reasonCode: "ENT_OFFERING_COUNTER_INCONSISTENT",
-        refs: shortRefs(lockedOfferings, offerings),
-      },
-      {
-        reasonCode: "GDS_INVENTORY_COUNTER_INCONSISTENT",
-        refs: shortRefs(lockedInventories, inventories),
-      },
-    ] as const;
-    const short = shortages.filter((shortage) => shortage.refs.length > 0);
-    if (short.length > 0) {
-      // REL-REC-019: <n> = resolved Cases of the same reason and Order + 1, counted under the Order lock, before the
-      // rollback below releases it.
-      const resolved = await run<{ reason_code: string; resolved: number }>(
-        `SELECT reason_code, count(*)::int AS resolved FROM app.consistency_review_cases
-          WHERE order_id = $1::bigint AND reason_code = ANY($2::text[]) AND resolved_at IS NOT NULL
-          GROUP BY reason_code`,
-        [order.id, short.map((shortage) => shortage.reasonCode)],
-      );
-      // The claim of step 2 goes (nothing is recorded, SPEC-110 section 30); nothing else was changed yet.
+    // 6-15. The release under the Order lock (releaseHeldResources).
+    const outcome = await releaseHeldResources(client, order, input.to, input.from);
+    if (outcome.status === "short") {
+      // The claim of step 2 goes (nothing is recorded, SPEC-110 section 30); nothing else was changed. <n> was counted
+      // before this rollback releases the Order lock.
       await back();
-      const reviews: OrderReleaseReview[] = [];
-      for (const shortage of short) {
-        const epoch =
-          (resolved.find((row) => row.reason_code === shortage.reasonCode)?.resolved ?? 0) + 1;
-        const opened = await openOrderReleaseCounterCase(client, {
-          reasonCode: shortage.reasonCode,
-          orderId: BigInt(order.id) as OrderId,
-          orderRef: order.ref,
-          epoch,
-          targetRefs: shortage.refs,
-        });
-        reviews.push({ reasonCode: shortage.reasonCode, epoch, ...opened });
-      }
-      return { status: "consistency_review_required", order: summary, reviews };
+      return {
+        status: "consistency_review_required",
+        order: summary,
+        reviews: await openCounterCases(client, order, outcome.shortages),
+      };
     }
-
-    // 11-13. Only the Allocations that are HELD (just locked) move, and only they move a counter (REL-GDS-002).
-    // Entry before Goods; the Goods Order Items follow (step 14).
-    // Both sides: the HELD rows (locked above) become RELEASED, then the counters of their targets are lowered.
-    // Both counter tables are DB-TIM-004 tables: updated_at moves past its old millisecond in the same UPDATE (DB-TIM-003).
-    const lower = async (
-      allocationTable: string,
-      counterTable: string,
-      counterKey: string,
-      held: readonly AllocationRow[],
-      totals: { ids: string[]; quantities: number[] },
-    ): Promise<number> => {
-      if (held.length === 0) return 0;
-      const changed = await client.query(
-        `UPDATE app.${allocationTable} SET state = 'RELEASED', released_at = transaction_timestamp()
-          WHERE id = ANY($1::bigint[]) AND state = 'HELD'`,
-        [held.map((row) => row.id)],
-      );
-      if (changed.rowCount !== held.length) throw new Error("Allocation count mismatch");
-      const counted = await client.query(
-        `UPDATE app.${counterTable} c
-            SET held_quantity = c.held_quantity - v.qty, updated_at = ${advanceUpdatedAtSql("c.updated_at")}
-           FROM unnest($1::bigint[], $2::int[]) AS v(id, qty) WHERE c.${counterKey} = v.id`,
-        [totals.ids, totals.quantities],
-      );
-      if (counted.rowCount !== totals.ids.length) throw new Error("Counter update count mismatch");
-      return held.length;
-    };
-    const released = {
-      entryAllocations: await lower(
-        "entry_sales_allocations",
-        "entry_ticket_offerings",
-        "id",
-        heldEntry,
-        offerings,
-      ),
-      goodsAllocations: await lower(
-        "goods_sales_allocations",
-        "goods_inventory",
-        "goods_id",
-        heldGoods,
-        inventories,
-      ),
-    };
-
-    // 14. The Goods Order Items (UCR-030-003): lock the PENDING_PAYMENT ones in order_item_id order, last of the lock
-    // order, then cancel exactly those. FULFILLABLE and CANCELED Items are left alone.
-    let canceledItems = 0;
-    if (order.purpose === "GOODS_PURCHASE" || order.purpose === "ENTRY_GOODS_PURCHASE") {
-      const pending = await run<{ item: string }>(
-        `SELECT i.order_item_id::text AS item FROM app.goods_order_items i
-          WHERE i.order_id = $1::bigint AND i.state = 'PENDING_PAYMENT'
-          ORDER BY i.order_item_id FOR UPDATE`,
-        [order.id],
-      );
-      if (pending.length > 0) {
-        const changed = await client.query(
-          `UPDATE app.goods_order_items SET state = 'CANCELED', updated_at = transaction_timestamp()
-            WHERE order_item_id = ANY($1::bigint[]) AND state = 'PENDING_PAYMENT'`,
-          [pending.map((row) => row.item)],
-        );
-        if (changed.rowCount !== pending.length) throw new Error("Goods Order Item count mismatch");
-        canceledItems = pending.length;
-      }
-    }
-
-    // 15. The Order last: state and its times only (DB-ORD-001), so "released but PREPARED" cannot commit.
-    const moved = await run<OrderRow>(
-      `UPDATE app.orders o SET state = $2, terminal_at = transaction_timestamp(),
-              updated_at = transaction_timestamp()
-        WHERE o.id = $1::bigint AND o.state = ANY($3::text[]) RETURNING ${ORDER_COLUMNS}`,
-      [order.id, input.to, [...input.from]],
-    );
-    const done = moved[0];
-    if (moved.length !== 1 || done === undefined) throw new Error("Order state UPDATE mismatch");
 
     // 16. The replay record: a type token and the Order reference only (API-IDM-007).
     if (handle !== null)
       await setTransportIdempotencyResult(client, handle, { type: RESULT_TYPE, refs: [order.ref] });
     return {
       status: "released",
-      order: toSummary(done),
-      released: { ...released, goodsOrderItems: canceledItems },
+      order: toSummary(outcome.row),
+      released: outcome.released,
     };
   }
 
