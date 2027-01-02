@@ -1545,7 +1545,8 @@ Stripe Webhookのevent（`SPEC-160` §30.2 `OBS-WHK-006`〜`008`、`UCR-160-009`
 - それ以外の理由で `REVIEW_REQUIRED` になる場合（`SESSION_AMOUNT_MISMATCH`・`SESSION_CURRENCY_MISMATCH`・`BINDING_NOT_ACTIVE` など）と、Payment Bindingのない `checkout.session.expired`（`IGNORED`）では、どの時点でcommitしても `correlation_failed` が出ない
 - 手順6の読取り、または手順9の条件付き更新が、hard deadlineの応答の後に終わって重複（手順7・8、手順9の0行）と分かった場合は、`processing_completed` が1件だけで `duplicate` が出ず、業務処理を始めず、metricは `unavailable` の1回だけになる
 - hard deadlineの時点でDBの処理（COMMITの応答を待つ間を含む）が終わっていない場合は、`OBS-WHK-007` の表の3行目の値と `unavailable`、その前にCOMMITの成否が不明のまま処理が終わった場合は、1行目の値と `unknown_result` になる
-- metricの `result` labelが `OBS-WHK-008` の集合の値だけで、1つのrequestを1回だけ数え、手順6へ進まずに応答したrequest（`signature_rejected` を除く）を数えない
+- metricの `result` labelが `OBS-WHK-008` の集合の値だけで、1つのrequestを1回だけ数え、手順6へ進まずに応答したrequest（`signature_rejected`・`event_rejected` を除く）を数えない
+- signatureの欠落・不正とtolerance外は `signature_rejected`、signature検証の成功の後の拒否（`livemode` の不一致、形の不備など）は `event_rejected` に数え、`event_rejected` が5分に50件以上でも `OBS-ALT-027` が発報しない
 
 ## 56. Correlation
 
@@ -1647,7 +1648,7 @@ recovery_execution_id
 | `OBS-ALT-024` | oldest unresolved Review >6h | 1 evaluation | CRITICAL |
 | `OBS-ALT-025` | reconciliation last success age > `max(3 × cadence,5m)` | 2 consecutive 1m | HIGH |
 | `OBS-ALT-026` | same recovery kind failure >=3 | 30m | HIGH |
-| `OBS-ALT-027` | webhook signature rejected >=50 | 5m | HIGH Security |
+| `OBS-ALT-027` | webhook signature rejected（`event_rejected` を含めない） >=50 | 5m | HIGH Security |
 | `OBS-ALT-028` | auth failure >=100 | 5m | MEDIUM Security |
 | `OBS-ALT-029` | authorization denial >=25 | 5m | MEDIUM Security |
 | `OBS-ALT-030` | CSRF rejection >=20 | 5m | HIGH Security |

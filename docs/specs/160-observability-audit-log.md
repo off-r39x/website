@@ -1241,7 +1241,7 @@ For signature failure, `provider_event_ref` is not trusted and MUST NOT be copie
 
 To prevent attack traffic from producing unbounded logs while preserving security signal:
 
-1. Every rejection increments `r39x_webhook_receipts_total{provider,result="signature_rejected"}`.
+1. Every rejection that this section aggregates (a missing or invalid signature, or a timestamp outside the tolerance; `OBS-SEC-012`) increments `r39x_webhook_receipts_total{provider,result="signature_rejected"}`. A Stripe rejection that `OBS-SEC-012` records but does not aggregate uses `event_rejected` instead (`OBS-WHK-008`).
 2. Per provider + rejection reason, the first **20** rejected requests in each rolling 1-minute local aggregation bucket emit individual `WARN` security events.
 3. Further rejected requests in that bucket do not emit individual event records; instead one `webhook.<provider>.rejection_aggregate` event is emitted at bucket close with `rejected_count`.
 4. This is **aggregation, not sampling**. Counts are preserved in Metrics and the aggregate event.
@@ -1316,10 +1316,11 @@ To prevent attack traffic from producing unbounded logs while preserving securit
 - `OBS-PAY-003` の `CONSISTENCY_FAILURE` は、Reviewのcommitを確認した `processing_completed` の4項目と `error_code` で満たす。応答までに確認できなかった場合は、期待値と観測値を `processing_completed` の4項目で、不整合の記録を、commitを確認した後の `consistency_review.lifecycle.changed`（`OBS-REC-007`）で残す。
 - `payment.order.review_required` は、Orderを実際に `REVIEW_REQUIRED` にしたtransactionのCOMMITの成功を確認した後にだけ、`payment.confirmation.completed` と `ticket.issuance.completed` は、確定のtransactionのCOMMITの成功を確認した後にだけ出力する。
 
-**OBS-WHK-008:** §42 の `r39x_webhook_receipts_total` と `r39x_webhook_processing_duration_seconds` の `result` labelは、`provider=STRIPE` では次の有限集合とし、requestごとに1つだけ、`duplicate` または `processing_completed` を出力したときに、その出力した値で数える（`signature_rejected` は拒否したときに数える）。hard deadlineで `processing_completed` を出力した後に、重複、業務処理の結果、またはcommitが分かっても、数え直したり加えたりしない。
+**OBS-WHK-008:** §42 の `r39x_webhook_receipts_total` と `r39x_webhook_processing_duration_seconds` の `result` labelは、`provider=STRIPE` では次の有限集合とし、requestごとに1つだけ、`duplicate` または `processing_completed` を出力したときに、その出力した値で数える（`signature_rejected` と `event_rejected` は拒否したときに数える）。hard deadlineで `processing_completed` を出力した後に、重複、業務処理の結果、またはcommitが分かっても、数え直したり加えたりしない。
 
 ```text
 signature_rejected
+event_rejected
 duplicate
 processed
 ignored
@@ -1331,7 +1332,7 @@ unavailable
 unexpected_error
 ```
 
-`signature_rejected` は `SPEC-110` §32 手順4・5 の拒否のすべてで、`r39x_webhook_receipts_total` だけに使う。`duplicate` は `duplicate` のeventを出したrequest、残りは `processing_completed` を出したrequestに使う。`processed`・`ignored`・`failed_retryable`・`review_required` は `webhook_processing_result` の値、`unknown_result`・`superseded`・`unavailable`・`unexpected_error` は表の1〜4行目に対応する。rate limitと本文の大きさで拒否したrequestと、本文の読取り中にhard deadlineに達したrequestなど、手順6へ進まずに応答したその他のrequestは数えない。
+`signature_rejected` は、§30.1 の集約の対象の拒否（signatureの欠落・不正、timestamp tolerance外）だけに使う。`event_rejected` は、§30.1 の集約の対象外の拒否（`OBS-SEC-012`。signature検証の成功の後の、JSONとして読めないpayload、provider eventの形の不備、`livemode` の不一致、トップレベルの `account`、およびsignature検証の入力がraw bytesでない場合）に使う。どちらも `r39x_webhook_receipts_total` だけに使う。`OBS-ALT-027`（§47）は `signature_rejected` だけを数え、`event_rejected` では発報しない。`event_rejected` の拒否は、毎回出力する `ERROR` の `security.fail_closed.triggered` と `r39x_security_fail_closed_total` で観測する。`duplicate` は `duplicate` のeventを出したrequest、残りは `processing_completed` を出したrequestに使う。`processed`・`ignored`・`failed_retryable`・`review_required` は `webhook_processing_result` の値、`unknown_result`・`superseded`・`unavailable`・`unexpected_error` は表の1〜4行目に対応する。rate limitと本文の大きさで拒否したrequestと、本文の読取り中にhard deadlineに達したrequestなど、手順6へ進まずに応答したその他のrequestは数えない。
 
 
 # Part VI — Audit Event
@@ -1823,7 +1824,7 @@ Default time windows are operational defaults, not retention limits.
 | **Karaoke** | slot/hold/reservation integrity | Slot generation result, Hold current states, expiry recovery, payment-uncertain holds, Reservation cancellation, Karaoke consistency | 24h | result/state/reason | Slot/Hold/Reservation restricted log correlation |
 | **Goods** | allocation/inventory/handoff integrity | purchase/allocation outcomes, inventory consistency failure, adjustment count, Handoff outcomes, unresolved Review | 24h | result/reason | Goods/Handoff Audit Event |
 | **Notification / Email** | business notification delivery processing | Notification Domain State, Job Processing State, provider calls, claim expiry, Unknown current/age, missing notification, unmatched webhook | 24h | state/result | Notification/Job/Attempt public refs |
-| **Webhook** | external event ingestion health/security | received, verified, duplicate, signature rejected, processing p95, failed/review/unmatched | 6h | provider/result | verified event/provider ref or security aggregate |
+| **Webhook** | external event ingestion health/security | received, verified, duplicate, signature rejected, event rejected (Stripe, `OBS-WHK-008`), processing p95, failed/review/unmatched | 6h | provider/result | verified event/provider ref or security aggregate |
 | **Reliability / Recovery** | retry/reconciliation/manual recovery health | retry/exhausted, stuck, reconciliation last success, run/item outcomes, Review unresolved/age, manual recovery outcomes | 24h | operation/failure class/recovery kind | Case ref / Recovery Execution ID |
 | **Security / Privileged Operation** | security fail-closed and accountability | security fail closed, signature/CSRF/auth anomalies, privileged denials, Audit write failures, Audit event count/result | 24h | control/operation/audit type | restricted Security Logs / Audit Event |
 
@@ -1888,7 +1889,7 @@ For rate-based alerts, a window MUST meet both rate/threshold and minimum-event-
 | `OBS-ALT-024` Consistency Review severe aging | oldest unresolved Case > **6h** | 1 evaluation | CRITICAL |
 | `OBS-ALT-025` Reconciliation worker missing | `now - last_success > max(3 × upstream cadence, 5m)` | 2 consecutive 1m evaluations | HIGH |
 | `OBS-ALT-026` Manual recovery repeated failure | same `recovery_kind` failure >=3 | 30m | HIGH |
-| `OBS-ALT-027` Webhook signature rejection anomaly | signature rejected >=50 | 5m | HIGH Security |
+| `OBS-ALT-027` Webhook signature rejection anomaly | signature rejected（`r39x_webhook_receipts_total` の `result=signature_rejected`。Stripeの `event_rejected` を含めない。`OBS-WHK-008`） >=50 | 5m | HIGH Security |
 | `OBS-ALT-028` Authentication failure spike | invalid/expired/auth-required failures >=100 | 5m | MEDIUM Security |
 | `OBS-ALT-029` Authorization denial spike | denials >=25 | 5m | MEDIUM Security |
 | `OBS-ALT-030` CSRF rejection spike | CSRF rejections >=20 | 5m | HIGH Security |
@@ -2378,15 +2379,15 @@ Canonical化済みのRecovery command（`API-ADM-REC-003〜007`）は、本書�
 
 ### UCR-160-009 — INCORPORATED（v2.22.0）
 
-- 対象: SPEC-160（§30.2（新設。`OBS-WHK-006`〜`008`）、§59 の81）。関連: `SPEC-150` `REL-PAY-018`・`REL-WHK-010`・`REL-WHK-011`、`SPEC-110` §32。
+- 対象: SPEC-160（§30.1 の1、§30.2（新設。`OBS-WHK-006`〜`008`）、§45 のWebhookの行、§47 の `OBS-ALT-027`、§59 の81）。関連: `SPEC-150` `REL-PAY-018`・`REL-WHK-010`・`REL-WHK-011`、`SPEC-110` §32。
 - 現在の仕様（改訂前）: §30 は6つのevent名と、検証済みのrequestの必須の項目を挙げるが、event type・duplicate・処理結果の項目名と型、出力の時点、結果ごとの `level`・`result`・`failure_class`・`error_code` を定めていなかった。`OBS-PAY-003` の期待値と観測値の項目名、§42 のWebhookのmetricの `result` labelの値、§25 の `payment.webhook.*` と §30 の関係もなかった。§14 はevent固有の項目をallowlistで検証するため、名前のない項目は出力できない。
-- 要求する変更（決定）: Stripe Webhookについて、項目（`OBS-WHK-006`）、出力の時点と値（`OBS-WHK-007`）、metricの `result` label（`OBS-WHK-008`）を定める（プロジェクト所有者の決定、2027-01-01。`SPEC-000` §8）。金額・通貨の期待値と観測値は、食い違いを判定したrequestの `processing_completed` に、結果を問わず出力し、soft budgetを過ぎてから得た照会の結果では判定しない（同日の決定）。この決定の目的（判定した値を必ず出力する）を満たすため、soft budgetは結果を得た時点ではなく、判定を始める時点で確かめる。logの `error_code` に `PAYMENT_BINDING_UNRESOLVED`、`REFUND_RECORD_UNRESOLVED`、`DATABASE_CONSTRAINT_VIOLATION`、`PROCESSING_BUDGET_EXCEEDED`、`PAYMENT_STATE_UNCONFIRMED`、`ORDER_STATE_CHANGED` を加える（応答のerror codeではない）。
+- 要求する変更（決定）: Stripe Webhookについて、項目（`OBS-WHK-006`）、出力の時点と値（`OBS-WHK-007`）、metricの `result` label（`OBS-WHK-008`）を定める（プロジェクト所有者の決定、2027-01-01。`SPEC-000` §8）。金額・通貨の期待値と観測値は、食い違いを判定したrequestの `processing_completed` に、結果を問わず出力し、soft budgetを過ぎてから得た照会の結果では判定しない（同日の決定）。この決定の目的（判定した値を必ず出力する）を満たすため、soft budgetは結果を得た時点ではなく、判定を始める時点で確かめる。metricでは、signature検証の成功の後の拒否など §30.1 の集約の対象外の拒否を `signature_rejected` から分けて `event_rejected` とし、`OBS-ALT-027` に含めない（プロジェクト所有者の決定、2027-01-02）。logの `error_code` に `PAYMENT_BINDING_UNRESOLVED`、`REFUND_RECORD_UNRESOLVED`、`DATABASE_CONSTRAINT_VIOLATION`、`PROCESSING_BUDGET_EXCEEDED`、`PAYMENT_STATE_UNCONFIRMED`、`ORDER_STATE_CHANGED` を加える（応答のerror codeではない）。
 - 理由: `OBS-WHK-003` は、DBの失敗・timeout・再試行・処理済み・無視・不整合を区別できることを求める。名前と値を決めないと、route（`API-WHK-001`）を登録しても必須の項目を出力できず、実装がtaxonomyを決めることになる。Caseのない `REVIEW_REQUIRED` には `condition` もreason codeもないため、原因を区別する値が要る。`SPEC-150` §43 の `WEBHOOK_CORRELATION_UNRESOLVED` はCaseのreason codeで、`REL-WHK-010` が使わないと定めるので流用しない。
-- 検討した別案: (1) `error_code` だけで結果を表す案。`PROCESSED` と `IGNORED` を区別できないため採らなかった。(2) event名に結果を入れる案。§16 の命名と `OBS-LOG-003` の趣旨に合わないため採らなかった。(3) §15 の共通項目に加える案。1つの系統のeventだけの項目であり、§22.1・§24.1 と同じくevent固有とした。(4) 購読しないtypeの元の値を出力する案。値の集合が有限でないため採らなかった。(5) 金額・通貨の値を、Reviewのcommitを確認したときだけ出力する案。hard deadlineで応答した後のcommitと、COMMITの成否が不明の場合に値が失われるため採らなかった。(6) 値を `consistency_review.lifecycle.changed` に出力する案。COMMITの成否が不明の場合は出力されず（`OBS-REC-007`）、同eventの項目を増やすことになるため採らなかった。
+- 検討した別案: (1) `error_code` だけで結果を表す案。`PROCESSED` と `IGNORED` を区別できないため採らなかった。(2) event名に結果を入れる案。§16 の命名と `OBS-LOG-003` の趣旨に合わないため採らなかった。(3) §15 の共通項目に加える案。1つの系統のeventだけの項目であり、§22.1・§24.1 と同じくevent固有とした。(4) 購読しないtypeの元の値を出力する案。値の集合が有限でないため採らなかった。(5) 金額・通貨の値を、Reviewのcommitを確認したときだけ出力する案。hard deadlineで応答した後のcommitと、COMMITの成否が不明の場合に値が失われるため採らなかった。(6) 値を `consistency_review.lifecycle.changed` に出力する案。COMMITの成否が不明の場合は出力されず（`OBS-REC-007`）、同eventの項目を増やすことになるため採らなかった。(7) §30.1 の集約の対象外の拒否を、`r39x_webhook_receipts_total` で数えない案。受信の総数（拒否を含む。§42）から抜けるため採らなかった。
 - 変更しない場合の影響: Webhookの重複、保存の失敗、不整合が `http.request.completed` のstatusでしか見えない。
 - 影響を受ける可能性がある仕様書: `SPEC-150`（`REL-PAY-018` の観測の箇条に参照を加え、`REL-PAY-018` の1・`REL-PAY-019`・Acceptance 62に、soft budgetを過ぎてからは判定も業務のtransactionの開始もしないことを加えた）、`SPEC-170`（§55 のTest。同じ変更で改めた）、`SPEC-120`（ZeptoMailのWebhookの項目と値は範囲外として残す。変更不要）、`SPEC-110`・`SPEC-140`（応答とredactionの規則は変えない。変更不要）。
 - 範囲外として残す事項: `SPEC-150` §27 の内部retryと §42 の照合workerが同じReceiptを再処理するときの、eventの出し方・`operation_id`・metricの数え方。それらを実装する前に定める。`webhook.stripe.rejection_aggregate`（§30.1）の `rejected_count` 以外の項目と、`level`・`result` などの値も、集約を実装する前に定める。
-- 反映: 本改訂（v2.22.0）で §30.2 と §59 の81を追加した。新しいevent名、metric、alert、Audit、応答のerror codeは追加しない。
+- 反映: 本改訂（v2.22.0）で §30.2 と §59 の81を追加し、§30.1 の1、§45、`OBS-ALT-027` の数える範囲を明記した。新しいevent名、metric、alert、Audit、応答のerror codeは追加しない。
 
 ### UCR-110-032 — INCORPORATED（SPEC-110起票、v2.20.0）
 
