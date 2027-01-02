@@ -6,6 +6,8 @@
 // body with an invalid signature is a signature refusal (TC-OBS-SEC-010-011). The refusals (SEC-PAY-005..007,
 // SEC-PAY-012) are unchanged except one: the Event ID must be a string, so a correctly signed event whose id is an array
 // (accepted before, as its string form matched) is now refused as a value that is not a provider event.
+// PR-L1-4c-1: a refusal after the signature verified also carries signature_secret_slot (OBS-WHK-005); the verifier
+// here holds only the current secret.
 import { describe, expect, it } from "vitest";
 import { withLogCorrelation } from "../../packages/observability/src/index.ts";
 import { createStripeWebhookVerifier } from "../../packages/providers/stripe/src/index.ts";
@@ -221,6 +223,9 @@ describe("Stripe Webhook verifier fail-closed records", () => {
       });
       for (const key of ["provider_event_ref", "actor_ref", "target_ref"])
         expect(records[0], `${input.name}: ${key}`).not.toHaveProperty(key);
+      if (input.error_code === "STRIPE_MODE_MISMATCH")
+        expect(records[0], input.name).toHaveProperty("signature_secret_slot", "CURRENT");
+      else expect(records[0], input.name).not.toHaveProperty("signature_secret_slot");
       expect(rig.violations, input.name).toEqual([]);
       // Neither the signature, the secrets, the raw body nor the event reach a log.
       const header = typeof input.signature === "string" ? input.signature : "";
@@ -274,6 +279,10 @@ describe("Stripe Webhook verifier fail-closed records", () => {
       });
       // failure_class is an item with the value null for a non-bytes input, never an omitted item.
       expect(records[0], input.name).toHaveProperty("failure_class", input.failure_class);
+      // A non-bytes input was never verified; the others were, with the current secret (OBS-WHK-005).
+      if (input.error_code === "WEBHOOK_EVENT_INVALID")
+        expect(records[0], input.name).toHaveProperty("signature_secret_slot", "CURRENT");
+      else expect(records[0], input.name).not.toHaveProperty("signature_secret_slot");
       // A livemode that is not a boolean is a malformed event, not a livemode mismatch.
       expect(records[0], input.name).not.toHaveProperty("error_code", "STRIPE_MODE_MISMATCH");
       for (const key of ["provider_event_ref", "actor_ref", "target_ref"])
@@ -356,7 +365,12 @@ describe("Stripe Webhook verifier fail-closed records", () => {
           provider: "STRIPE",
           is_retry: false,
         });
-        for (const key of ["provider_event_ref", "actor_ref", "target_ref"])
+        for (const key of [
+          "provider_event_ref",
+          "actor_ref",
+          "target_ref",
+          "signature_secret_slot",
+        ])
           expect(records[0], `${name}: ${key}`).not.toHaveProperty(key);
         expect(rig.violations, name).toEqual([]);
         const hex = signature.split("v1=")[1]?.split(",")[0] || "synthetic-no-signature";

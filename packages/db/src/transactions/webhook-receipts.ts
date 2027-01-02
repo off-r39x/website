@@ -11,7 +11,7 @@
 // conditional UPDATE of SPEC-110 section 32 step 9 in a transaction of its own: only the request whose statement updates
 // the row continues as the same Event / Business Cause; PostgreSQL evaluates the condition again on the row a parallel
 // takeover has just updated, so at most one of them wins. Moving a Receipt to PROCESSED / IGNORED / FAILED_RETRYABLE /
-// REVIEW_REQUIRED belongs to PR-L1-4b (DB-PAY-005). Every input is checked before the database is touched, and a
+// REVIEW_REQUIRED belongs to webhook-result.ts (DB-PAY-005). Every input is checked before the database is touched, and a
 // rejection names only a fixed field, never the offending value.
 //
 // Both methods report `updated_at` as UTC text with all six fractional digits (`ReceiptVersion`), never as a Date: a
@@ -22,9 +22,11 @@
 // answer section 32 steps 7-9 define into a 500.
 
 import type { WebhookEventSnapshot } from "@off-r39x/application";
+import type { WebhookLimits } from "@off-r39x/application/payment-webhook";
 import type { Pool } from "pg";
 import { type TransactionResult, transaction } from "../transaction.ts";
 import { timestampMicrosecondSql } from "../updated-at.ts";
+import { checkLimits } from "./webhook-result.ts";
 
 export type WebhookReceiptProcessingState =
   | "RECEIVED"
@@ -168,12 +170,15 @@ export function createWebhookReceiptRepository(pool: Pool) {
      * The Receipt of a verified Event ID: `created` when this call inserted the RECEIVED row, `existing` with the state of
      * the row that was already there otherwise, each with the row's `updated_at` (null for an existing row that is not
      * FAILED_RETRYABLE and whose instant is outside the years 0001-9999). An existing row is never updated. A
-     * temporary failure and an unknown COMMIT outcome reach the caller as `transaction()` reports them.
+     * temporary failure and an unknown COMMIT outcome reach the caller as `transaction()` reports them. `limits` ends
+     * the transaction earlier than its own 8 s (the hard deadline of the Webhook handler, SPEC-150 section 9).
      */
     async resolve(
       input: ResolveWebhookReceiptInput,
+      rawLimits?: WebhookLimits,
     ): Promise<TransactionResult<WebhookReceiptResolution>> {
       check(input);
+      const limits = checkLimits(rawLimits);
       return await transaction(
         pool,
         async (client): Promise<WebhookReceiptResolution> => {
@@ -215,7 +220,7 @@ export function createWebhookReceiptRepository(pool: Pool) {
             updatedAt: isVersion(version) ? version : null,
           };
         },
-        { queryName: "webhook_receipt.resolve" },
+        { queryName: "webhook_receipt.resolve", ...limits },
       );
     },
 
@@ -226,8 +231,12 @@ export function createWebhookReceiptRepository(pool: Pool) {
      * when it did not (updated too recently, taken over by a parallel request, in another state, or absent), and then
      * nothing was changed. The processing state is never changed here.
      */
-    async takeOver(stripeEventId: string): Promise<TransactionResult<WebhookReceiptTakeover>> {
+    async takeOver(
+      stripeEventId: string,
+      rawLimits?: WebhookLimits,
+    ): Promise<TransactionResult<WebhookReceiptTakeover>> {
       if (!matches(stripeEventId, EVENT_ID)) refuse("stripeEventId");
+      const limits = checkLimits(rawLimits);
       return await transaction(
         pool,
         async (client): Promise<WebhookReceiptTakeover> => {
@@ -244,7 +253,7 @@ export function createWebhookReceiptRepository(pool: Pool) {
           if (updated.rows.length !== 1) throw new Error("Webhook receipt invariant violated");
           return { kind: "taken_over", updatedAt: versionOf(updated.rows[0]?.version) };
         },
-        { queryName: "webhook_receipt.take_over" },
+        { queryName: "webhook_receipt.take_over", ...limits },
       );
     },
   };

@@ -27,6 +27,7 @@ import type {
   EntryConfirmationRefusal,
 } from "@off-r39x/application/entry-confirmation";
 import type { NotificationEnqueueInput } from "@off-r39x/application/notification";
+import type { WebhookLimits } from "@off-r39x/application/payment-webhook";
 import type {
   OrderId,
   PaymentBindingId,
@@ -38,6 +39,7 @@ import { isDatabaseTemporaryFailure } from "../errors.ts";
 import { enqueueNotificationRequest } from "../notification-requests.ts";
 import { transaction } from "../transaction.ts";
 import { advanceUpdatedAtSql, timestampWireSql } from "../updated-at.ts";
+import { checkLimits, checkReceipt, finishReceipt } from "./webhook-result.ts";
 
 export type {
   ConfirmEntryPurchaseInput,
@@ -52,8 +54,6 @@ const REASON = "PAY_CONFIRMATION_INCONSISTENT";
 const SESSION_ID = /^cs_[A-Za-z0-9_]{1,250}$/;
 const PAYMENT_INTENT_ID = /^pi_[A-Za-z0-9_]{1,250}$/;
 const CHARGE_ID = /^ch_[A-Za-z0-9_]{1,250}$/;
-const EVENT_ID = /^evt_[A-Za-z0-9_]{1,250}$/;
-const RECEIPT_VERSION = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
 /** DB-PAY-002: the unique constraints the Binding UPDATE can hit after the REL-PAY-017 read. */
 const REFERENCE_CONSTRAINTS: readonly string[] = [
   "uq_payment_bindings_stripe_payment_intent_id",
@@ -113,20 +113,7 @@ function checkInput(input: unknown): ConfirmEntryPurchaseInput {
   const url = value.payment.receiptUrl;
   if (url !== null && (typeof url !== "string" || url.length < 1))
     throw new RangeError("receiptUrl must be a non-empty string or null");
-  if (value.receipt !== null) {
-    requireExactKeys(
-      value.receipt,
-      ["stripeEventId", "expectedState", "expectedUpdatedAt"],
-      "receipt",
-    );
-    requireMatch(value.receipt.stripeEventId, EVENT_ID, "stripeEventId");
-    if (
-      value.receipt.expectedState !== "RECEIVED" &&
-      value.receipt.expectedState !== "FAILED_RETRYABLE"
-    )
-      throw new RangeError("expectedState is not RECEIVED or FAILED_RETRYABLE");
-    requireMatch(value.receipt.expectedUpdatedAt, RECEIPT_VERSION, "expectedUpdatedAt");
-  }
+  if (value.receipt !== null) checkReceipt(value.receipt);
   return value;
 }
 
@@ -259,20 +246,9 @@ async function confirmOnTransaction(
   };
   const refuse = (reason: EntryConfirmationRefusal) =>
     ({ status: "not_confirmable", reason }) as const;
-  // SPEC-110 section 32 step 16: the conditional Receipt result, with its other columns in the same statement.
-  const finishReceipt = async (state: "PROCESSED" | "REVIEW_REQUIRED"): Promise<boolean> => {
-    const receipt = input.receipt;
-    if (receipt === null) return true;
-    const updated = await client.query(
-      `UPDATE app.webhook_receipts
-          SET processing_state = $4,
-              processed_at = CASE WHEN $4 = 'PROCESSED' THEN transaction_timestamp() END,
-              last_error_code = NULL, updated_at = transaction_timestamp()
-        WHERE stripe_event_id = $1 AND processing_state = $2 AND updated_at = $3::timestamptz`,
-      [receipt.stripeEventId, receipt.expectedState, receipt.expectedUpdatedAt, state],
-    );
-    return updated.rowCount === 1;
-  };
+  // SPEC-110 section 32 step 16. True without a Receipt (only the Webhook path has one).
+  const finish = async (state: "PROCESSED" | "REVIEW_REQUIRED"): Promise<boolean> =>
+    input.receipt === null || (await finishReceipt(client, input.receipt, state));
 
   await client.query(`SAVEPOINT ${SAVEPOINT}`);
 
@@ -309,7 +285,7 @@ async function confirmOnTransaction(
   //    Receipt), terminal and PREPARED (no change, no Case).
   if (!binding.is_active) return refuse("BINDING_NOT_ACTIVE");
   if (order.state === "CONFIRMED") {
-    if (!(await finishReceipt("PROCESSED"))) return superseded();
+    if (!(await finish("PROCESSED"))) return superseded();
     return { status: "already_confirmed", orderRef: order.ref };
   }
   if (TERMINAL.includes(order.state)) return refuse("ORDER_TERMINAL");
@@ -381,7 +357,7 @@ async function confirmOnTransaction(
       epoch,
       condition,
     });
-    if (!(await finishReceipt("REVIEW_REQUIRED"))) return superseded();
+    if (!(await finish("REVIEW_REQUIRED"))) return superseded();
     return {
       status: "review_required",
       orderRef: order.ref,
@@ -389,6 +365,7 @@ async function confirmOnTransaction(
       caseStatus: opened.status,
       epoch,
       condition,
+      orderMoved: order.state === "AWAITING_PAYMENT",
     };
   }
 
@@ -486,7 +463,7 @@ async function confirmOnTransaction(
     throw new Error("Order Confirmation request conflicts with an existing Business Cause");
 
   // 9. SPEC-110 section 32 step 16.
-  if (!(await finishReceipt("PROCESSED"))) return superseded();
+  if (!(await finish("PROCESSED"))) return superseded();
   return { status: "confirmed", orderRef: order.ref, ticketCount };
 }
 
@@ -496,17 +473,30 @@ export function createEntryConfirmationRepository(pool: Pool) {
      * Confirms an Entry purchase in one transaction (SPEC-110 section 32.1). `commit_unknown` is a lost COMMIT answer
      * (call again with the same input: `already_confirmed` follows when it did commit); `unavailable` a temporary
      * database failure; `payment_reference_race` a rolled-back 23505 of the Binding correlation. Malformed input
-     * throws RangeError before any connection; every defect throws.
+     * throws RangeError before any connection; every defect throws. `limits` ends the transaction earlier than its own
+     * 8 s (the soft budget of the Webhook, SPEC-150 section 9): `unavailable`, or `commit_unknown` during COMMIT. A Receipt
+     * update of no row is `receipt_superseded` whatever became of the COMMIT: there was nothing left to commit.
      */
     async confirmEntryPurchase(
       rawInput: ConfirmEntryPurchaseInput,
+      rawLimits?: WebhookLimits,
     ): Promise<ConfirmEntryPurchaseResult> {
       const input = checkInput(rawInput);
+      const limits = checkLimits(rawLimits);
+      let superseded = false;
       try {
-        const done = await transaction(pool, (client) => confirmOnTransaction(client, input), {
-          queryName: QUERY_NAME,
-        });
-        return done.status === "committed" ? done.value : { status: "commit_unknown" };
+        const done = await transaction(
+          pool,
+          async (client) => {
+            superseded = false;
+            const result = await confirmOnTransaction(client, input);
+            superseded = result.status === "receipt_superseded";
+            return result;
+          },
+          { queryName: QUERY_NAME, ...limits },
+        );
+        if (done.status === "committed") return done.value;
+        return { status: superseded ? "receipt_superseded" : "commit_unknown" };
       } catch (error) {
         if (isPaymentReferenceRace(error)) return { status: "payment_reference_race" };
         if (isDatabaseTemporaryFailure(error)) return { status: "unavailable" };

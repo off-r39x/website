@@ -89,7 +89,7 @@ function hasCardNumber(line: string): boolean {
 }
 
 const ENV_SECRET =
-  /^(?:export\s+)?(?:SUPABASE_SERVICE_ROLE_KEY|STRIPE_SECRET_KEY|STRIPE_WEBHOOK_SECRET|RESEND_API_KEY|DATABASE_URL|QR_TOKEN_KEY\w*)\s*=\s*["']?([A-Za-z0-9_+/=.-]{8,})/;
+  /^(?:export\s+)?(?:SUPABASE_SERVICE_ROLE_KEY|STRIPE_SECRET_KEY|STRIPE_WEBHOOK_SECRET(?:_PREVIOUS)?|RESEND_API_KEY|DATABASE_URL|QR_TOKEN_KEY\w*)\s*=\s*["']?([A-Za-z0-9_+/=.-]{8,})/;
 
 function hasEnvSecret(line: string): boolean {
   const value = ENV_SECRET.exec(line)?.[1];

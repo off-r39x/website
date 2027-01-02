@@ -66,6 +66,8 @@ export type ConfirmEntryPurchaseResult =
       readonly caseStatus: "opened" | "existing";
       readonly epoch: number;
       readonly condition: PaymentConfirmationCondition;
+      /** True when this transaction moved the Order to REVIEW_REQUIRED (false: it was there already). */
+      readonly orderMoved: boolean;
     }
   /** Nothing changed (plan section 3.3). */
   | { readonly status: "not_confirmable"; readonly reason: EntryConfirmationRefusal }

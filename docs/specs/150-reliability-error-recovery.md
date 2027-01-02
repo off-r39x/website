@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-150
 title: Reliability, Error and Recovery
-version: 3.5.0
+version: 3.7.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -341,6 +341,8 @@ delay = random_uniform(0, cap_n)   # full jitter
 
 **REL-DB-008:** current stateが既に期待結果ならexisting resultを返す。current stateが未変更と安全に確認できる場合だけ同じCauseでretryする。判定不能ならConsistency Reviewへ送る。
 
+Entry Check-in（`SPEC-110` `API-STF-CHK-001`）で判定不能の場合は、本規則の例外として、Caseを作らず一時障害を返す（§31。`UCR-080-001`）。
+
 ## 16. Pool / Query / Lock Failure
 
 **REL-DB-009:** pool acquisition 2秒超過はDB unavailable扱いとし、empty list、not found、sold outへ変換しない。
@@ -674,6 +676,8 @@ Entry Ticketのloserは、再読込したTokenを、そのときのOwner・Order
 
 `REL-TQR-007` の「AES-GCM authentication failure、lookup digest mismatch、Ticket correlation mismatch」は、`REL-TQR-005` で読取りを許可したkey versionの行で起きたものを指す。保護された材料の形が正しくない場合も同じに扱う。Ticket correlationはAEADのAADで検査するため、別のTicketの材料はauthentication failureになる。Entry TicketのCaseは `REL-REC-023` とする。Karaoke TicketのCase（`dedupe_key`・対象FK・`details`）は本書で未定であり、`REL-REC-023` を使わず、Karaoke QRの表示（`SPEC-110` `API-KRK-SELF-003`）または受付を実装する前に定める。Entry TicketのTokenで、行のkey versionが読取りを許可したversionにない場合は、そのQR displayをFail Closed（`SPEC-110` `API-TKT-003` は `503 TEMPORARY_UNAVAILABLE`）にするが、Ticketの不整合と断定せず、要求の経路ではCaseを作らない。§42 の「QR key-version migration incomplete」の照合が扱い、復旧は §50 とする。`SPEC-160` `OBS-TQR-005` の `failure_class` は、前者を `CONSISTENCY_FAILURE`、後者を `SECURITY_FAILURE` とする（`UCR-110-035`）。
 
+Entry Ticketのscan（`SPEC-110` `API-STF-CHK-001`）は、保存された材料を復元しない（`SPEC-080` §42）。`REL-TQR-007` のscanのFail Closedは、Entryでは、提示されたpayloadのlookup digestが一致しなければ `UNKNOWN_TOKEN` として受け付けないことと、digestを計算するHMAC keyが使えなければ受け付けないことを指す。digestが一致すれば、材料を復元できないTokenやunresolvedの `TQR_TOKEN_CORRELATION_INCONSISTENT` のCaseがあることを理由に受付を止めない。材料を復元できないことの検出とCaseは、QR display、§42 の照合、key migrationが行う（`UCR-080-001`）。
+
 ## 31. Check-in Response Loss / Concurrency
 
 **REL-TQR-008:** Entry / Karaoke Check-inはTicket row lock + conditional `VALID -> USED` + unique Check-inで1回だけ成立させる。
@@ -683,6 +687,10 @@ Entry Ticketのloserは、再読込したTokenを、そのときのOwner・Order
 **REL-TQR-010:** Ticket `USED`なのにCheck-in rowなし、またはCheck-in rowありなのにTicketが`VALID`等の不整合はauto state editせずCaseを作る。
 
 Entry Ticketの `REL-TQR-010` のCaseは、§42 の「Ticket / Check-in consistency」の照合とCheck-inの経路が作る。CustomerのTicketの読取りとQR表示（`SPEC-110` `API-TKT-002`・`API-TKT-003`）は作らない。
+
+このCaseの `dedupe_key`・対象FK・`details` は `REL-REC-024` とする。Karaoke TicketのCaseは未定であり、`SPEC-110` `API-STF-CHK-002` または §42 の照合のKaraoke Ticketの部分を実装する前に定める。
+
+Entry Check-inの `COMMIT` の結果が不明な場合の照合（`REL-DB-006`、`REL-DB-008`）は、`SPEC-080` `TQR-OUT-008` のとおり同じ要求の中で新しい接続により1回だけ行う。判定できない場合は、`REL-DB-008` の例外として、一時障害を返しCaseを作らない。次のscanがTicketとCheck-inの現在の値で `REL-TQR-009` または `REL-TQR-010` に従うためである。
 
 **REL-TQR-011:** raw QR token、decrypted token material、HMAC inputをrecovery log、Consistency Review details、Admin UIへ出さない。
 
@@ -811,7 +819,7 @@ Business DBの復元（`SPEC-180` §67）の後は、Email Workerと §54 のMis
 | Refund `REQUESTED/PENDING` | 2分cadence | provider state sync | mismatch / 6h unresolved |
 | Refund `REVIEW_REQUIRED` | 30分cadence up to6h | safe authoritative transition | otherwise manual |
 | Confirmed Order entitlement completeness | 5分cadence | **No** | missing Ticket / Reservation / Goods effectはCase |
-| Ticket / Check-in consistency | 10分cadence | **No** | any atomicity mismatchはCase |
+| Ticket / Check-in consistency | 10分cadence | **No** | any atomicity mismatchはCase（Entry Ticketは `REL-REC-024`） |
 | Karaoke Hold expired | 1分cadence | unpaid certainty時release/expire | payment uncertainty |
 | Reservation / Karaoke Ticket relation | 10分cadence | **No** | mismatchはCase |
 | Goods Allocation / counter | 10分cadence | terminal HELD releaseだけ | aggregate mismatchはCase |
@@ -869,6 +877,8 @@ Business Confirmation transactionで前提が成り立たず確定しない場�
 Webhookで確定へ進まない場合（`REL-PAY-018`・`REL-PAY-019`）のうち、表の `condition` があるものは `PAY_CONFIRMATION_INCONSISTENT` とし、その `dedupe_key` は `REL-REC-021` とする。未支払側の終端のState（`PAYMENT_FAILED`・`CANCELED`・`EXPIRED`）のOrderへの支払の成功（`REL-PAY-018`、`REL-PAY-019` の終端の例外）は `PAY_LATE_SUCCESS_RESOURCE_REUSED` とし、その `dedupe_key` は `REL-REC-022` とする。このreasonは、解放済みの資源が実際に再利用されたかを問わず、終端のOrderだけに使う（終端でないOrderの資源の不足・再利用は `REL-PAY-017` の `PAY_CONFIRMATION_INCONSISTENT`）。Payment Bindingへ解決できないSession（`REL-WHK-010`）はCaseを作らず、`WEBHOOK_CORRELATION_UNRESOLVED` を使わない。
 
 Entry TicketのQR Tokenを復元できない場合（`REL-TQR-007`）は `TQR_TOKEN_CORRELATION_INCONSISTENT` とし、その `dedupe_key` は `REL-REC-023` とする。
+
+Entry TicketのStateとCheck-inの不整合（`REL-TQR-010`）は `TQR_CHECKIN_STATE_INCONSISTENT` とし、その `dedupe_key` は `REL-REC-024` とする。
 
 ## 44. Dedupe / Snapshot / Lifecycle
 
@@ -1000,7 +1010,7 @@ r150:TQR_TOKEN_CORRELATION_INCONSISTENT:entry_ticket:<ticket_public_ref>:epoch-<
 - 3で別のTokenに替わっていて、そのTokenも復元できない場合（起票の条件が成り立つ場合）は、INSERTを取り消した後、同じtransactionの中で1から（件数も数え直して）1回だけやり直し、そのTokenの `condition` で記録する。替わる前のTokenの `condition` を残さない。やり直しの3でも、さらに別の復元できないTokenに替わっていた場合は、起票せず `503 DATABASE_TEMPORARY_FAILURE` とする（lifecycle eventを出さない。再要求が、そのときのTokenについて1から行う）。
 - 条件が成り立たず起票しなかった場合の応答は、そのことが分かった読み直しの値で、`SPEC-110` §33 `API-TKT-003` の4に従う。3の時点で既存Caseへ収束していた場合も同じ値で答え、その既存Caseを変えず、`DEDUPE` のlifecycle eventも出さない（表示できるTokenの観測であり、Caseの再観測ではないため）。
 - 3で条件が成り立った後に、既存Caseへ収束した要求（FKの検査がなく、Ticket rowをlockしない）の応答より先にrotationがcommitされても、新しいCaseは増えず、次の表示が新しいTokenを返す。
-- Ticket rowをlockした経路（Check-inなど）が同じkeyのCaseを同時に記録して `40P01` または `55P03` になった場合は、`REL-DB-001` に従いtransaction全体を1からやり直す。
+- Ticket rowをlockした経路が同じkeyのCaseを同時に記録して `40P01` または `55P03` になった場合は、`REL-DB-001` に従いtransaction全体を1からやり直す。
 - INSERTは競合でtransactionを中止しない形（`ON CONFLICT (dedupe_key) DO NOTHING` に当たる文）で行い、INSERTしなかった場合は既存Caseを `dedupe_key` で読む。既存Caseがresolvedでも結果は同じとする。Caseをcommitしてからerrorを返す。`COMMIT` の結果が不明な場合は `503 DATABASE_TEMPORARY_FAILURE` とし、lifecycle eventを出さない（`SPEC-160` `OBS-REC-007`）。
 - `details` は `{"condition": <condition>}` だけとする（`REL-REC-008`）。payload、復号した材料、digest、key version、鍵は入れない（`REL-TQR-011`）。`condition` は `dedupe_key` に含めず、既存Caseへ収束した再試行では `details` を更新しない。
 
@@ -1011,7 +1021,29 @@ r150:TQR_TOKEN_CORRELATION_INCONSISTENT:entry_ticket:<ticket_public_ref>:epoch-<
 | `LOOKUP_DIGEST_MISMATCH` | 復元したpayloadのlookup digestが行の値と一致しない |
 
 - 調査とpost-verification（`REL-REC-010`〜`REL-REC-012`）は、`details` によらず、対象FKのTicketの現在のActive Tokenを確かめる。次のどちらかを確かめた後にだけresolveする。(i) Active Tokenが、読取りを許可したkey versionで復元でき、lookup digestが一致する（§50 の鍵の復元、または §49 のrotationの後）。(ii) Ticketが終端のState（`USED`・`CANCELED`・`EXPIRED`）であり、QRを表示・受付に使わない。
-- 他の経路（Check-inのscan、§42 の照合、key migration）がEntry Ticketをprimary entityとして同じreasonのCaseを作る場合も、このkeyを使う（epochの件数を食い違わせないため）。`condition` の値を増やす場合は、UCRでこの表へ加えてから使う。
+- 他の経路（§42 の照合、key migration）がEntry Ticketをprimary entityとして同じreasonのCaseを作る場合も、このkeyを使う（epochの件数を食い違わせないため）。`condition` の値を増やす場合は、UCRでこの表へ加えてから使う。
+
+**REL-REC-024:** Entry Ticketの `REL-TQR-010` のCase（Ticket StateとCheck-inの不整合）の `dedupe_key` は次の形とする（`REL-REC-007` の具体化。`UCR-080-001`）。
+
+```text
+r150:TQR_CHECKIN_STATE_INCONSISTENT:entry_ticket:<ticket_public_ref>:epoch-<n>
+```
+
+- primary entityはEntry Ticketとし、Caseの対象FKは `entry_ticket_id` だけとする（`SPEC-100` §43）。`<ticket_public_ref>` は小文字のcanonical UUIDとする。
+- Caseを記録するtransactionは、Ticketを `FOR UPDATE` でlockし、その後の別の文（新しいsnapshot）でTicket State・Check-in・件数を読み、不整合が成り立つ場合だけCaseをINSERTする。`<n>` は、同じreason・同じTicketのresolved Case（`resolved_at IS NOT NULL`）の件数 + 1（10進、先頭0なし）とする。`<n>` が2以上の新しいCaseは `SPEC-160` `OBS-REC-005` の `RECURRENCE` とする（`REL-REC-013`）。
+- §42 の照合を含むすべての経路が、このkeyとこのlockの順を使う。Ticketをlockせずに同じkeyをINSERTすると、keyの待ちとFKの検査の待ちが循環しうるためである。`40P01` または `55P03` は `REL-DB-001` に従いtransaction全体をやり直す。
+- INSERTは競合でtransactionを中止しない形（`ON CONFLICT (dedupe_key) DO NOTHING` に当たる文）で行い、INSERTしなかった場合は既存Caseを `dedupe_key` で読む。既存Caseがresolvedでも結果は同じとする。Caseをcommitしてから結果を返す。`COMMIT` の結果が不明な場合は一時障害（503）とし、lifecycle eventを出さない（`SPEC-160` `OBS-REC-007`）。
+- `details` は `{"condition": <condition>}` だけとする（`REL-REC-008`）。QR、digest、Staffの識別子、Internal IDを入れない（`REL-TQR-011`）。`condition` は `dedupe_key` に含めず、既存Caseへ収束した再試行では `details` を更新しない。
+
+| `condition` | 意味 |
+|---|---|
+| `USED_WITHOUT_CHECKIN` | `USED` だがCheck-inがない |
+| `VALID_WITH_CHECKIN` | `VALID` だがCheck-inがある |
+| `CANCELED_WITH_CHECKIN` | `CANCELED` だがCheck-inがある |
+| `EXPIRED_WITH_CHECKIN` | `EXPIRED` だがCheck-inがある |
+
+- 1つのTicketにCheck-inが2件以上ある状態は、`entry_ticket_id` のUNIQUE（`SPEC-100` §26）により起きないので、`condition` を定めない。
+- 調査とpost-verification（`REL-REC-010`〜`REL-REC-012`）は、`details` によらず、対象FKのTicketの現在のStateとCheck-inを確かめる。整合していること（`VALID`・`CANCELED`・`EXPIRED` で0件、`USED` で1件）を確かめた後にだけresolveする。不整合を直すOperationは定めておらず、Ticket・Check-inの履歴を削除・上書きして整合させない（`SPEC-080` `TQR-REC-005`、`REL-REC-005`）。
 
 ---
 
@@ -1442,6 +1474,7 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 61. Business Confirmation transactionは、lockの取得の後、状態を変える前に、OrderのPurpose、Order totalとOrder Itemの合計、Payment Bindingの金額・通貨、`HELD` Allocationの数量、Offeringの `held_quantity`、Payment BindingのPaymentIntent・Chargeの値を確かめ、成り立たなければ確定せず、同じtransactionでOrderを `AWAITING_PAYMENT` なら `REVIEW_REQUIRED` にし、Caseを `r150:PAY_CONFIRMATION_INCONSISTENT:order:<order_public_ref>:epoch-<n>`、対象FK `order_id`・`payment_binding_id`、`details` は `condition` だけで記録し、Webhookから呼ばれた場合はReceiptを `REVIEW_REQUIRED` にする。Allocation・counter・権利・Notification Request・Payment Bindingは変えない。同じincidentの再試行は経路によらず既存Caseへ収束し、一意制約の競合でtransactionを中止せずReceiptの記録を続け、`details` を更新しない。`API-ADM-REC-004` はCaseとTransport Idempotencyの記録を同じtransactionでcommitしてから `409 CONSISTENCY_REVIEW_REQUIRED` を返す（`REL-PAY-017`、`REL-REC-021`、`UCR-150-011`）。
 62. `checkout.session.completed` のWebhookは、取り直したSessionが `complete`・`paid` でなければReceiptを `FAILED_RETRYABLE` にし、Payment Bindingの非active、Sessionの `mode`・金額・通貨・correlationの不一致では確定のtransactionを呼ばずに、Order `FOR UPDATE` の後のStateで、`AWAITING_PAYMENT`・`PREPARED` なら `REVIEW_REQUIRED` にし（他は変えない）、`REL-REC-021` のkeyと `details` `{"condition": ...}` のCaseとReceipt `REVIEW_REQUIRED`（200）を同じtransactionでcommitする。確定のtransactionが `PREPARED` を読んだ場合は `condition` `ORDER_PREPARED` で同じとし、終端のOrderでは、Orderと成功PaymentのcorrelationをPayment Bindingに書かず、`r150:PAY_LATE_SUCCESS_RESOURCE_REUSED:order:<order_public_ref>:epoch-<n>`、対象FK `order_id`・`payment_binding_id`、`details` `{}` のCaseとReceipt `REVIEW_REQUIRED` を記録する。`checkout.session.expired` は、`AWAITING_PAYMENT` でlookupが `expired`・`unpaid` なら `EXPIRED` と解放とReceipt `PROCESSED`（counterが不足すればCaseとReceipt `REVIEW_REQUIRED`）、`complete`・`paid` なら `condition` `EXPIRED_EVENT_SESSION_PAID` のReview、それ以外は `FAILED_RETRYABLE` とし、`PREPARED` は `ORDER_PREPARED` のReview、`REVIEW_REQUIRED`・`CONFIRMED`・終端・非activeのBindingは `IGNORED` とする。Payment Bindingへ解決できないSessionのEventは、Stripeを照会せず、Caseを作らず、`completed` はReceiptを `REVIEW_REQUIRED`、`expired` は `IGNORED` にする（その後にbindされたSessionのOrderは §42 の照合が失効させる）。表の確認の後にPayment Bindingが非activeになった場合は、確定のtransactionがOrderのStateによらず何も変えずに戻り、Receiptを `FAILED_RETRYABLE` にする。Orderが `CONFIRMED` でも未支払側の終端でも、Orderを `CONFIRMED` にしたBinding以外（終端では全Binding）のPayment BindingのSessionが `status=expired` かつ `payment_status=unpaid` でない場合（支払が成功している、`open` などで支払が今後成立しうる、または照会できずに確かめられない場合）、`REL-REC-021` のCaseはresolveしない。未支払側の終端のOrderの確定の根拠のSessionも同じ基準で確かめる。`expired` でlookupが `complete`・`paid` の後にOrderが終端になっていれば `REL-REC-022` のCaseとReceipt `REVIEW_REQUIRED` にする。同じincidentの再試行は既存Caseへ収束し、Receiptの条件付き更新が0行ならOrder・Caseを含めて何も残らない（`REL-PAY-017`、`REL-PAY-018`、`REL-PAY-019`、`REL-WHK-010`、`REL-REC-021`、`REL-REC-022`、`UCR-150-012`）。
 63. Entry Ticketの、読取りを許可したkey versionのActive QR Tokenを復元できない場合に、新しいTokenを発行せず、同じTicketの再試行と同時実行で `REL-REC-023` のCaseが1件に収束し、許可していないkey versionではCaseを作らず、Caseの記録の途中で復元できるTokenへrotationされた場合はCaseを残さない。
+65. Entry TicketのStateとCheck-inの不整合は、同じTicketを同時に何回scanしても `REL-REC-024` の1件のCaseに収束し、TicketとCheck-inは変わらない。
 
 ---
 
@@ -1615,7 +1648,14 @@ SPEC-160は少なくとも次のReliability semanticを観測可能にする。
 - **Status:** `INCORPORATED`（v3.4.0。プロジェクト所有者の決定、2026-12-31。本改訂 v3.5.0 で、Caseの記録の途中で別の復元できないTokenに替わった場合の扱いを `REL-REC-023` に加えた。Pull Request #223 のレビュー、プロジェクト所有者の決定、2027-01-01）。
 - 対象: §29（`REL-TQR-001`・`REL-TQR-003` の注記）、§30（`REL-TQR-007` の注記）、§31（`REL-TQR-010` の注記）、§43、§44（`REL-REC-023`）、§66。
 - 内容: `API-TKT-003` で保存したQR Tokenを復元できない場合のCaseの `dedupe_key`・対象FK・`details`・post-verificationを定め、要求の経路と §42 の照合の分担を明記した。Entry Ticketだけを対象とし、Karaoke TicketのCaseは未定として残した。Caseの記録とrotationは、INSERTのFK検査とrotationの `FOR UPDATE` で直列化する（Pull Request #222 のレビュー）。新しいreason codeは追加していない。
-- 残作業: `TQR_CHECKIN_STATE_INCONSISTENT`・`TQR_KEY_MIGRATION_FAILED`・`SECURITY_KEY_VERSION_INCONSISTENT` の `dedupe_key` は、§42 の照合を実装するときに定める（`UCR-150-004`）。同じときに、(1) key migration（`REL-TQR-006`）が読取りを許可したkey versionの行を復号できない場合のreason（`TQR_TOKEN_CORRELATION_INCONSISTENT` と `TQR_KEY_MIGRATION_FAILED` のどちらか）と、(2) 行のkey versionが読取りを許可したversionより新しい場合（設定を戻した場合）を「QR key-version migration incomplete」の照合の対象に含めることを、明記する。
+- 残作業: `TQR_KEY_MIGRATION_FAILED`・`SECURITY_KEY_VERSION_INCONSISTENT` の `dedupe_key` は、§42 の照合を実装するときに定める（`UCR-150-004`）。`TQR_CHECKIN_STATE_INCONSISTENT` は、Entry Ticketについて `REL-REC-024` で定めた（`UCR-080-001`）。Karaoke Ticketは未定である。同じときに、(1) key migration（`REL-TQR-006`）が読取りを許可したkey versionの行を復号できない場合のreason（`TQR_TOKEN_CORRELATION_INCONSISTENT` と `TQR_KEY_MIGRATION_FAILED` のどちらか）と、(2) 行のkey versionが読取りを許可したversionより新しい場合（設定を戻した場合）を「QR key-version migration incomplete」の照合の対象に含めることを、明記する。
+
+### UCR-080-001（SPEC-080起票）
+
+- **Status:** `INCORPORATED`（本改訂 v3.7.0。プロジェクト所有者の決定、2027-01-01）。
+- 対象: §15（`REL-DB-008` の例外）、§30（`REL-TQR-007` の注記）、§31（`REL-TQR-010` の注記）、§42、§43、§44（`REL-REC-023` の他の経路の例、`REL-REC-024`）、§66。
+- 内容: Entry Check-inが保存されたQR Tokenを復元しないこと、Entry TicketのStateとCheck-inの不整合のCaseの `dedupe_key`・対象FK・`details`・post-verification、`COMMIT` の結果が不明な場合の照合を定めた。新しいreason codeは追加していない。要求・理由・検討した別案は `SPEC-080` §69 `UCR-080-001` に記録した。
+- 残作業: Karaoke TicketのCase。不整合を直すOperation（どの仕様にもない。直すまでCaseはunresolvedで残る）。
 
 ### UCR-140-003（SPEC-140起票）
 

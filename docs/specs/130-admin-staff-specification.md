@@ -1,7 +1,7 @@
 ---
 spec_id: SPEC-130
 title: Admin and Staff Specification
-version: 2.7.1
+version: 2.8.0
 status: provisional
 depends_on:
   - SPEC-000
@@ -1869,7 +1869,7 @@ Outcome名は変更しない。
 | `TICKET_CANCELED` | 取消済み | なし | 受付不可 |
 | `TICKET_EXPIRED` | 有効期限切れ | なし | 受付不可 |
 | `RESERVATION_CANCELED` | 予約取消済み | なし | 受付不可 |
-| `OUTSIDE_CHECKIN_WINDOW` | 受付時間外 | なし | 予約時刻を確認。通常Staff overrideなし |
+| `OUTSIDE_CHECKIN_WINDOW` | 受付時間外 | なし | Entryは受付時間、Karaokeは予約時刻を確認。通常Staff overrideなし |
 | `AUTHENTICATION_FAILED` | 再認証が必要 | なし | Authentication Gate |
 | `AUTHORIZATION_DENIED` | 受付権限なし | なし | Staff access denied |
 | `TEMPORARY_UNAVAILABLE` | 一時的に確認できません | なし | 状態確定せず再試行 |
@@ -2707,6 +2707,13 @@ Trace: `FR-STF-016`, `FR-XFN-004,017,033`, `AR-ROLE-015`, `TQR-SEC-*`, `EML-SEC-
 - **Canonical evidence:** `SPEC-030` `BR-EVT-006`（Eventの名称はCR・LFを含まない）、`SPEC-110` `API-ADM-CNT-002` のName（CR・LFを含む `name` は `400 VALIDATION_FAILED`）。
 - **本書側反映:** §34.2、§71 項目45。画面のfield・Page・Capabilityは変更しない。
 - **残作業:** なし。管理画面の実装は、`API-ADM-CNT-002` のmountと同じ後続の作業で行う。
+
+## 78.7 UCR-080-001 — Entryの受付時間外の表示（SPEC-080起票）
+
+- **Status:** `INCORPORATED`（本書 v2.8.0、`SPEC-080 v2.2.0`。プロジェクト所有者の決定、2027-01-01）
+- **Canonical evidence:** `SPEC-080` `TQR-CHK-017`〜`019`（Entry受付期間の外は `OUTSIDE_CHECKIN_WINDOW`。Ticketは `VALID` のまま）。
+- **本書側反映:** §48 の `OUTSIDE_CHECKIN_WINDOW` の行。outcome、Page、Capability、Staff overrideがないこと（`STF-CHK-004`）は変更しない。
+- **残作業:** なし。
 
 ---
 

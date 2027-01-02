@@ -253,13 +253,14 @@ function parse(service: Service, env: Readonly<Record<string, string | undefined
       ? [
           "STRIPE_SECRET_KEY",
           "STRIPE_WEBHOOK_SECRET",
+          "STRIPE_WEBHOOK_SECRET_PREVIOUS",
           "RESEND_WEBHOOK_SECRET",
           "QR_KEYRING",
           "QR_PROTECTION_CURRENT_VERSION",
           "QR_ALLOWED_READ_VERSIONS",
         ]
       : service === "reconciliation-worker"
-        ? ["STRIPE_WEBHOOK_SECRET", "RESEND_WEBHOOK_SECRET"]
+        ? ["STRIPE_WEBHOOK_SECRET", "STRIPE_WEBHOOK_SECRET_PREVIOUS", "RESEND_WEBHOOK_SECRET"]
         : []),
   ];
   if (forbidden.some((key) => env[key] !== undefined)) throw new Error();
@@ -381,6 +382,12 @@ function parse(service: Service, env: Readonly<Record<string, string | undefined
   const webhooks = z
     .object({ STRIPE_WEBHOOK_SECRET: text, RESEND_WEBHOOK_SECRET: text })
     .parse(env);
+  // INF-PRV-005: the retiring secret of a rotation overlap. Unset or empty is no overlap; the same value as the current
+  // secret, or a malformed one, is a startup failure.
+  const stripePrevious = env.STRIPE_WEBHOOK_SECRET_PREVIOUS
+    ? text.parse(env.STRIPE_WEBHOOK_SECRET_PREVIOUS)
+    : undefined;
+  if (stripePrevious === webhooks.STRIPE_WEBHOOK_SECRET) throw new Error();
   return Object.freeze({
     service,
     ...protectedConfig,
@@ -409,6 +416,7 @@ function parse(service: Service, env: Readonly<Record<string, string | undefined
     }),
     webhooks: Object.freeze({
       stripe: webhooks.STRIPE_WEBHOOK_SECRET,
+      ...(stripePrevious === undefined ? {} : { stripePrevious }),
       resend: webhooks.RESEND_WEBHOOK_SECRET,
     }),
   });

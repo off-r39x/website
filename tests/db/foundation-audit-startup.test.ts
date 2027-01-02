@@ -68,6 +68,8 @@ it("TC-STARTUP-AUDIT-001 actual API bootstrap moves Ready->notReady->Ready on DB
     RESEND_API_KEY: "synthetic",
     STRIPE_SECRET_KEY: ["sk", "test", "synthetic"].join("_"),
     STRIPE_WEBHOOK_SECRET: "synthetic",
+    // INF-PRV-005: a rotation overlap with a different value starts like the single-secret setup.
+    STRIPE_WEBHOOK_SECRET_PREVIOUS: "synthetic-previous",
     RESEND_WEBHOOK_SECRET: "synthetic",
     QR_PROTECTION_CURRENT_VERSION: "1",
     QR_ALLOWED_READ_VERSIONS: "1",

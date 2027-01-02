@@ -5,6 +5,10 @@ import type {
   VerifiedWebhook,
   WebhookSecretSlot,
 } from "@off-r39x/application";
+import type {
+  CheckoutPaymentLookup,
+  CheckoutPaymentSession,
+} from "@off-r39x/application/payment-webhook";
 import {
   DeadlineError,
   OperationAbortedError,
@@ -13,6 +17,7 @@ import {
 } from "@off-r39x/reliability";
 import Stripe from "stripe";
 import { sessionUrlOk } from "./checkout";
+import { checkoutPaymentOf } from "./checkout-payment";
 import { client, type Logger } from "./client";
 import { logCorrelated } from "./log";
 import { isAccountAbsent, snapshotOfWebhookEvent } from "./webhook-snapshot";
@@ -92,11 +97,26 @@ function classifyLookupError(error: unknown): LookupFailure {
     );
   return temporary(status >= 500 ? "STRIPE_SERVER_ERROR" : "STRIPE_INVALID_RESPONSE");
 }
-export function createStripeLookup(
-  secret: string,
-  logger?: Logger,
-  transport?: typeof fetch,
-): PaymentLookup {
+const CHECKOUT_SESSION_ID = /^cs_[A-Za-z0-9_]+$/;
+/**
+ * The caller's limits of one read, or null when nothing may be sent (fail closed, and no call is recorded because none is
+ * made): an absolute `deadlineAt` (performance.now()) that has no time left or is not a finite number, and a `signal` that is
+ * aborted (REL-REC-002) or is not an AbortSignal. The deadline only shortens the 10 second request deadline.
+ */
+function readLimits(
+  options: { readonly deadlineAt?: number; readonly signal?: AbortSignal } | undefined,
+): { readonly deadlineAt: number | undefined; readonly signal: AbortSignal | undefined } | null {
+  const deadlineAt = options?.deadlineAt;
+  if (deadlineAt !== undefined) {
+    const left = Math.floor(deadlineAt - performance.now());
+    if (!Number.isFinite(left) || left < 1) return null;
+  }
+  const signal = options?.signal;
+  if (signal !== undefined && (!(signal instanceof AbortSignal) || signal.aborted)) return null;
+  return { deadlineAt, signal };
+}
+/** The one read-only call path of the lookups below: deadline, classification and the provider_call record. */
+function createStripeReader(secret: string, logger?: Logger, transport?: typeof fetch) {
   /**
    * One read bound by an absolute instant: 10 seconds from here, or the caller's `deadlineAt` when that is earlier. The instant and the
    * abort are judged again right before fetch, as the creation does (`invokeStripeWrite`): SDK preparation takes time and a stalled
@@ -223,20 +243,19 @@ export function createStripeLookup(
       });
     return { kind: failure.kind };
   };
+  return lookup;
+}
+export function createStripeLookup(
+  secret: string,
+  logger?: Logger,
+  transport?: typeof fetch,
+): PaymentLookup {
+  const lookup = createStripeReader(secret, logger, transport);
   return {
     async checkout(id, options) {
-      if (!/^cs_[A-Za-z0-9_]+$/.test(id)) return { kind: "BLOCKED" };
-      // The caller's absolute deadline (performance.now()) only shortens the 10 second deadline; with no time left, or a value that is
-      // not a finite number, nothing is sent (fail closed) and no call is recorded because none was made.
-      const deadlineAt = options?.deadlineAt;
-      if (deadlineAt !== undefined) {
-        const left = Math.floor(deadlineAt - performance.now());
-        if (!Number.isFinite(left) || left < 1) return { kind: "TEMPORARY_FAILURE" };
-      }
-      // The caller's signal (REL-REC-002): an aborted one, or a value that is not an AbortSignal, sends nothing (fail closed).
-      const signal = options?.signal;
-      if (signal !== undefined && (!(signal instanceof AbortSignal) || signal.aborted))
-        return { kind: "TEMPORARY_FAILURE" };
+      if (!CHECKOUT_SESSION_ID.test(id)) return { kind: "BLOCKED" };
+      const limits = readLimits(options);
+      if (!limits) return { kind: "TEMPORARY_FAILURE" };
       return lookup(
         "payment.checkout.provider_call",
         (sdk) => sdk.checkout.sessions.retrieve(id),
@@ -258,8 +277,8 @@ export function createStripeLookup(
           // SPEC-110 section 29 step 3 (read-only retrieve): the URL only of a Session that is still open.
           url: typeof value.url === "string" && value.status === "open" ? value.url : null,
         }),
-        deadlineAt,
-        signal,
+        limits.deadlineAt,
+        limits.signal,
       );
     },
     async refund(id) {
@@ -273,6 +292,34 @@ export function createStripeLookup(
             value.status ?? null,
           ),
         (value) => ({ kind: "FOUND", id: value.id, status: value.status ?? null }),
+      );
+    },
+  };
+}
+/** The Webhook's confirmation lookup (PAY-CFM-015): one retrieve with the PaymentIntent and its latest Charge expanded. */
+export function createStripeCheckoutPaymentLookup(
+  secret: string,
+  logger?: Logger,
+  transport?: typeof fetch,
+): CheckoutPaymentLookup {
+  const lookup = createStripeReader(secret, logger, transport);
+  return {
+    async checkoutPayment(id, options) {
+      if (!CHECKOUT_SESSION_ID.test(id)) return { kind: "BLOCKED" };
+      const limits = readLimits(options);
+      if (!limits) return { kind: "TEMPORARY_FAILURE" };
+      return lookup(
+        "payment.checkout.provider_call",
+        async (sdk) =>
+          checkoutPaymentOf(
+            id,
+            await sdk.checkout.sessions.retrieve(id, { expand: ["payment_intent.latest_charge"] }),
+          ),
+        (session) => session !== null,
+        // Accepted above, so never null here.
+        (session) => ({ kind: "FOUND", ...(session as CheckoutPaymentSession) }),
+        limits.deadlineAt,
+        limits.signal,
       );
     },
   };
@@ -306,6 +353,8 @@ export function createStripeWebhookVerifier(
     level: "WARN" | "ERROR",
     failureClass: "SECURITY_FAILURE" | null,
     errorCode: string,
+    /** Only for a refusal after the signature verified (OBS-WHK-005). */
+    secretSlot?: WebhookSecretSlot,
   ): null => {
     logCorrelated(
       logger,
@@ -318,6 +367,9 @@ export function createStripeWebhookVerifier(
         provider: "STRIPE",
         failure_class: failureClass,
         error_code: errorCode,
+        ...(secretSlot === undefined
+          ? {}
+          : { signature_secret_slot: secretSlot === "current" ? "CURRENT" : "PREVIOUS" }),
       },
       { requireOperation: true },
     );
@@ -325,7 +377,8 @@ export function createStripeWebhookVerifier(
   };
   const invalidSignature = () => reject("WARN", "SECURITY_FAILURE", "WEBHOOK_SIGNATURE_INVALID");
   /** A correctly signed payload that is not JSON or not a provider event (OBS-SEC-012 items 2 and 3). */
-  const invalidEvent = () => reject("ERROR", "SECURITY_FAILURE", "WEBHOOK_EVENT_INVALID");
+  const invalidEvent = (secretSlot: WebhookSecretSlot) =>
+    reject("ERROR", "SECURITY_FAILURE", "WEBHOOK_EVENT_INVALID", secretSlot);
   const verifySignature = (rawBody: Uint8Array, signature: string): SignedWebhook | null => {
     try {
       // A signature input that is not raw bytes is an unexpected internal error, recorded on every occurrence
@@ -378,9 +431,9 @@ export function createStripeWebhookVerifier(
       try {
         event = JSON.parse(new TextDecoder("utf-8").decode(rawBody)) as Stripe.Event;
       } catch {
-        return invalidEvent();
+        return invalidEvent(secretSlot);
       }
-      if (!event || typeof event !== "object") return invalidEvent();
+      if (!event || typeof event !== "object") return invalidEvent(secretSlot);
       if (
         typeof event.id !== "string" ||
         !/^evt_[A-Za-z0-9_]+$/.test(event.id) ||
@@ -396,10 +449,10 @@ export function createStripeWebhookVerifier(
         Array.isArray(event.data.object) ||
         !isAccountAbsent((event as { account?: unknown }).account)
       )
-        return invalidEvent();
+        return invalidEvent(secretSlot);
       // A configuration mismatch after a valid signature is never aggregated (OBS-SEC-012, OBS-WHK-004).
       if (event.livemode !== (expectedMode === "live"))
-        return reject("ERROR", "SECURITY_FAILURE", "STRIPE_MODE_MISMATCH");
+        return reject("ERROR", "SECURITY_FAILURE", "STRIPE_MODE_MISMATCH", secretSlot);
       return {
         id: event.id,
         type: event.type,

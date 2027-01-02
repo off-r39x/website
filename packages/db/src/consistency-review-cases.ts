@@ -1,4 +1,6 @@
 import {
+  type LatePaymentCaseInput,
+  latePaymentCaseInputSchema,
   type OrderReleaseCounterCaseInput,
   orderReleaseCounterCaseInputSchema,
   type PaymentConfirmationCaseInput,
@@ -209,6 +211,29 @@ export async function openPaymentConfirmationCase(
     orderId: checked.orderId,
     paymentBindingId: checked.paymentBindingId,
     details: JSON.stringify({ condition: checked.condition }),
+  });
+}
+
+/**
+ * REL-PAY-018 / REL-REC-022 (UCR-150-012): opens the Case of a payment that succeeded for an Order already in an unpaid
+ * terminal state, or converges on the Case of the same dedupe key, resolved or not, without aborting the transaction (the
+ * Receipt is recorded next). The key is `r150:PAY_LATE_SUCCESS_RESOURCE_REUSED:order:<order_ref>:epoch-<n>`, the targets
+ * are order_id and payment_binding_id, and details are `{}`. It works on the caller's transaction and never retries or logs.
+ */
+export async function openLatePaymentCase(
+  tx: PoolClient,
+  input: LatePaymentCaseInput,
+): Promise<ConsistencyReviewCaseOpenResult> {
+  const parsed = latePaymentCaseInputSchema.safeParse(input);
+  if (!parsed.success) throw new Error("Invalid consistency review case input");
+  const checked = parsed.data;
+  const reasonCode = "PAY_LATE_SUCCESS_RESOURCE_REUSED";
+  const dedupeKey = `r150:${reasonCode}:order:${checked.orderRef}:epoch-${checked.epoch}`;
+  return insertOrReselect(tx, dedupeKey, reasonCode, {
+    column: "orderBindingDetails",
+    orderId: checked.orderId,
+    paymentBindingId: checked.paymentBindingId,
+    details: "{}",
   });
 }
 

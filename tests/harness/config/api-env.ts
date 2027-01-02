@@ -68,6 +68,8 @@ export function syntheticWorkerEnv(service: WorkerService, overrides: Env = {}):
   });
   for (const key of [
     "STRIPE_WEBHOOK_SECRET",
+    // INF-PRV-005: API only, like the current secret.
+    "STRIPE_WEBHOOK_SECRET_PREVIOUS",
     "RESEND_WEBHOOK_SECRET",
     "RATE_LIMIT_REDIS_URL",
     "RATE_LIMIT_HMAC_KEY",

@@ -10,7 +10,8 @@
     "./notification": "./src/notification.ts",
     "./review-case": "./src/review-case.ts",
     "./entry-confirmation": "./src/entry-confirmation.ts",
-    "./checkout-reconciliation": "./src/checkout-reconciliation.ts"
+    "./checkout-reconciliation": "./src/checkout-reconciliation.ts",
+    "./payment-webhook": "./src/payment-webhook.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"
