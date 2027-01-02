@@ -93,6 +93,26 @@ export {
   isPaymentReferenceRace,
 } from "./transactions/entry-confirmation.ts";
 export type {
+  EntryOfferingAdminRow,
+  EntryOfferingAuditContext,
+  EntryOfferingChanges,
+  EntryOfferingCounters,
+  EntryOfferingDenialInput,
+  EntryOfferingDenialReason,
+  EntryOfferingDenialResult,
+  EntryOfferingList,
+  EntryOfferingListFilter,
+  EntryOfferingListPage,
+  EntryOfferingOperationId,
+  EntryOfferingRead,
+  EntryOfferingRule,
+  EntryOfferingTransportClaim,
+  EntryOfferingUpdateInput,
+  EntryOfferingUpdateResult,
+  SaleControlStateValue,
+} from "./transactions/entry-offerings-admin.ts";
+export { createEntryOfferingAdminRepository } from "./transactions/entry-offerings-admin.ts";
+export type {
   AcquireEntryAllocationInput,
   AcquirePurchaseAllocationInput,
   EntryAllocationOrderCreate,

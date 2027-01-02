@@ -6,6 +6,7 @@ export * from "./profile.ts";
 export * from "./publication.ts";
 export * from "./purchase-eligibility.ts";
 export * from "./sales-availability.ts";
+export * from "./sales-config.ts";
 export * from "./sales-limits.ts";
 export * from "./sponsor-logo.ts";
 export * from "./states.ts";

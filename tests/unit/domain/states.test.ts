@@ -69,6 +69,9 @@ describe("TC-DEV-TS-010-002 canonical state constants", () => {
     // UCR-110-029): evaluatePublicKaraokeSalesAvailability and evaluatePublicKaraokeSlotAvailability.
     // PR-L2-5-0 adds the Publication State transition table (SPEC-030 section 8.2): PUBLICATION_TRANSITIONS,
     // isAllowedPublicationTransition and publicationSourcesOf (plus the types PublicationTransition and PublicationSourceOf).
+    // Revised for PR-L2-6 (SPEC-110 section 48.1): the pure rules of an administrator's change of a sales setting,
+    // isCapacityAtLeastReserved (SPEC-030 BR-SAL-008) and isCurrencyChangeAllowed (SPEC-030 BR-SAL-009), join the
+    // exports. These expectations changed by the specification, not by the implementation.
     // PR-L2-5d-3 adds the Sponsor Logo publication actions (SPEC-110 §47.1, SPEC-030 section 8.2):
     // SPONSOR_LOGO_PUBLICATION_ACTIONS and sponsorLogoPublicationTargetOf.
     // UCR-030-008 adds the Event name rule (SPEC-030 BR-EVT-006): isSingleLineEventName.
@@ -88,6 +91,8 @@ describe("TC-DEV-TS-010-002 canonical state constants", () => {
         "evaluatePublicSaleAvailability",
         "evaluatePurchaseEligibility",
         "isAllowedPublicationTransition",
+        "isCapacityAtLeastReserved",
+        "isCurrencyChangeAllowed",
         "isSaleName",
         "isSingleLineEventName",
         "isWithinSaleAmountLimit",

@@ -210,6 +210,24 @@ export function buildCompleteInitialDataInput(
   });
 }
 
+/**
+ * A copy of `input` in which every row of each named target has the given `currency` (DB-SEED-003: one currency across the
+ * Offerings, the Goods and the Karaoke Sales Configuration). A deferred (`null`) target stays `null`.
+ */
+export function withSalesCurrency(
+  input: InitialDataInput,
+  currencies: { offerings?: string; goods?: string; karaoke?: string },
+): InitialDataInput {
+  const copy = structuredClone(input);
+  if (currencies.offerings !== undefined)
+    for (const row of copy.entry_ticket_offerings) row.currency = currencies.offerings;
+  if (currencies.goods !== undefined)
+    for (const row of copy.goods ?? []) row.currency = currencies.goods;
+  if (currencies.karaoke !== undefined && copy.karaoke !== null)
+    copy.karaoke.sales_configuration.currency = currencies.karaoke;
+  return copy;
+}
+
 /** Values that must never appear in any output: strings of 8+ characters and numbers of 6+ digits. */
 export function sensitiveValues(input: InitialDataInput): string[] {
   const found = new Set<string>();

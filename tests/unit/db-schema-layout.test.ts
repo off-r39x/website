@@ -118,17 +118,22 @@ const contract = JSON.parse(readFileSync(contractUrl, "utf8")) as SchemaContract
 // PR-L2-5c-1 adds createAnnouncementAdminRepository for API-ADM-CNT-009 / 010 (36 -> 37 after PR-L1-3d and PR-L2-5d-1; the plan's
 // C3 names it, written first here so that the count fails until C3). PR-L2-5c-2 / 5c-3 extend the same repository and add no root
 // export.
-// PR-L2-5a adds createEventRepository, the Event read and update of API-ADM-CNT-001 / 002 (37 -> 38 after PR-L2-5c-1; SPEC-110 §46,
-// UCR-110-030). This expectation changes by the specification (new Operations), not by the implementation.
+// PR-L2-6 adds createEntryOfferingAdminRepository for API-ADM-ENT-SALES-001 / 002 / 003 (37 -> 38).
+// PR-L2-5a adds createEventRepository, the Event read and update of API-ADM-CNT-001 / 002 (37 -> 38 after PR-L2-5c-1; 38 -> 39
+// with PR-L2-6; SPEC-110 §46, UCR-110-030). This expectation changes by the specification (new Operations), not by the
+// implementation.
 // The updated_at fragments of DB-TIM-004 stay inside packages/db and are not exported from the root.
-// PR-L2-5b-1 adds createFaqItemRepository, the reads of API-ADM-CNT-003 / 004 (38 -> 39 with PR-L2-5c-1 and PR-L2-5a).
+// PR-L2-5b-1 adds createFaqItemRepository, the reads of API-ADM-CNT-003 / 004 (38 -> 39 with PR-L2-5c-1 and PR-L2-5a; 39 -> 40 with
+// PR-L2-6).
 // PR-L1-4b adds createEntryConfirmationRepository (the Entry purchase confirmation, SPEC-110 section 32.1),
 // confirmEntryPurchaseOnTransaction (the same transaction on a caller's own, for API-ADM-REC-004) and
-// isPaymentReferenceRace (the REL-PAY-017 23505 of the Binding correlation) (39 -> 42).
-// PR-L1-5b adds createOwnerTicketReadRepository, the reads of API-TKT-001 / 002 (UCR-110-034) (42 -> 43). This
-// expectation changes by the specification (new Operations), not by the implementation.
-// PR-L1-5c adds createOwnerTicketQrRepository, the Entry QR display of API-TKT-003 (UCR-110-035) (43 -> 44).
-// PR-L1-4c-2 adds createWebhookSettlementRepository, the settlement of a Stripe Checkout Event (API-WHK-001) (44 -> 45).
+// isPaymentReferenceRace (the REL-PAY-017 23505 of the Binding correlation) (39 -> 42 on dev; 40 -> 43 with PR-L2-6).
+// PR-L1-5b adds createOwnerTicketReadRepository, the reads of API-TKT-001 / 002 (UCR-110-034) (42 -> 43; 43 -> 44 with
+// PR-L2-6). This expectation changes by the specification (new Operations), not by the implementation.
+// PR-L1-5c adds createOwnerTicketQrRepository, the Entry QR display of API-TKT-003 (UCR-110-035) (43 -> 44; 44 -> 45 with
+// PR-L2-6).
+// PR-L1-4c-2 adds createWebhookSettlementRepository, the settlement of a Stripe Checkout Event (API-WHK-001) (44 -> 45; 45 -> 46
+// with PR-L2-6).
 const EXPECTED_ROOT_EXPORTS = [
   "BusinessProfileNotFoundError",
   "DatabaseUnavailableError",
@@ -145,6 +150,7 @@ const EXPECTED_ROOT_EXPORTS = [
   "createCurrentProfileRepository",
   "createDatabase",
   "createEntryConfirmationRepository",
+  "createEntryOfferingAdminRepository",
   "createEntryPurchaseRepository",
   "createEventRepository",
   "createFaqItemRepository",
@@ -235,13 +241,13 @@ describe("TC-DEV-DB-001-001 db package public surface", () => {
     expect(contract.schemas.map(([name]) => name)).toContain("app");
   });
 
-  it("TC-DEV-DB-001-001 @off-r39x/db root exports exactly the 45 runtime names", async () => {
+  it("TC-DEV-DB-001-001 @off-r39x/db root exports exactly the 46 runtime names", async () => {
     const rootModule = await import("@off-r39x/db");
 
     // (4) runtime exports only; type-only exports are erased and out of scope. Importing the
     // package must not open a connection: createDatabase is never called here.
     expect(Object.keys(rootModule).sort()).toEqual(EXPECTED_ROOT_EXPORTS);
-    expect(EXPECTED_ROOT_EXPORTS).toHaveLength(45);
+    expect(EXPECTED_ROOT_EXPORTS).toHaveLength(46);
     // The schema is intentionally not part of the root surface.
     expect(rootModule).not.toHaveProperty("businessProfiles");
     expect(rootModule).not.toHaveProperty("roleAssignments");

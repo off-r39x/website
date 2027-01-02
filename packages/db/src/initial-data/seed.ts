@@ -22,7 +22,14 @@ import {
   isActiveMigrationLock,
   type MigrationLock,
 } from "../migration-lock.ts";
-import { type InitialDataInput, type InputRow, parseInitialDataInput } from "./input.ts";
+import {
+  type InitialDataInput,
+  type InputRow,
+  matchesExistingSalesCurrency,
+  parseInitialDataInput,
+  salesCurrencyOf,
+} from "./input.ts";
+import { SEED_XACT_LOCK } from "./seed-lock.ts";
 import { slotCandidates } from "./slots.ts";
 import {
   EVENT_TARGET,
@@ -38,7 +45,8 @@ import {
 
 // Initial data seeding (SPEC-100 section 13.5 DB-SEED-001..007, SPEC-180 section 45.3 INF-SEED-001..006,
 // SPEC-160 OBS-AUD-014; Goods, Karaoke and the deferral by UCR-180-007). One transaction per attempt:
-// lock, count each target, (read input), insert, Audit, COMMIT.
+// lock, count each target, (read input), (compare the sales settings' currency with the existing ones,
+// DB-SEED-003 (b)), insert, Audit, COMMIT.
 // Every value is a bind parameter; table and column names come from `targets.ts`. This module never
 // updates or deletes a row, never logs a value from the input, and never retries an unknown result
 // blindly: after a lost COMMIT acknowledgement it re-checks on a new connection (DB-SEED-002). Every
@@ -57,7 +65,6 @@ const ALL_EXISTING: SeedTargets = Object.freeze({
   karaoke_exclusive_scopes: "EXISTING",
   karaoke_slots: "EXISTING",
 });
-const SEED_XACT_LOCK = "SELECT pg_advisory_xact_lock(hashtext('app:initial-data-seed'))";
 const SAFE_REF = /^[A-Za-z0-9_:-]{1,128}$/;
 /** SPEC-150 section 11 (55P03 row): the seed transactions of one command run, re-check retries included. */
 const MAX_ATTEMPTS = RETRY_POLICIES["55P03"].maxAttempts;
@@ -397,6 +404,23 @@ async function readTargetStatus(client: Client, eventId: string): Promise<Target
     scopes: row.scopes === true,
     scopesWithoutSlots: row.scopes_without_slots === true,
   };
+}
+
+/**
+ * The distinct currencies of the Event's sales settings, at most two (DB-SEED-003 (b) only tells none,
+ * one and more apart). No row lock: the seed advisory lock serializes it with the currency changes.
+ */
+async function readSalesCurrencies(client: Client, eventId: string): Promise<string[]> {
+  const result = await client.query(
+    `SELECT currency FROM app.entry_ticket_offerings WHERE event_id = $1
+     UNION
+     SELECT currency FROM app.goods WHERE event_id = $1
+     UNION
+     SELECT currency FROM app.karaoke_sales_configurations WHERE event_id = $1
+     LIMIT 2`,
+    [eventId],
+  );
+  return result.rows.map((row) => String(row.currency));
 }
 
 const NO_TARGET_STATUS: TargetStatus = {
@@ -935,6 +959,19 @@ export async function seedInitialData(options: SeedOptions): Promise<SeedOutcome
           kind: "done",
           outcome: { outcome: "NOOP", operationExecutionId: executionId, attemptNumber, targets },
         });
+
+      // DB-SEED-003 (b): read after the advisory lock, so a currency change API-ADM-ENT-SALES-003 (which takes
+      // the same lock) committed first is seen. No row lock. A new Event has no sales setting to compare.
+      const createsSalesSetting = [
+        targets.entry_ticket_offerings,
+        targets.goods,
+        targets.karaoke_sales_configuration,
+      ].includes("CREATED");
+      if (existingEventId !== undefined && createsSalesSetting) {
+        const existing = await withinDeadline(() => readSalesCurrencies(client, existingEventId));
+        if (!matchesExistingSalesCurrency(salesCurrencyOf(data), existing))
+          return await rollbackThen(fail("PERMANENT_FAILURE", "INITIAL_DATA_INPUT_INVALID"));
+      }
 
       const created = {
         events: [] as string[],

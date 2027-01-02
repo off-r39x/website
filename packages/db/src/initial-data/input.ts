@@ -15,6 +15,8 @@ import {
 // The conditions equal the table CHECKs. Only a sales setting's name is trimmed (DB-SEED-003); nothing else is trimmed, upper-cased or defaulted (no guessed
 // value). The Event name is refused, not repaired, when it holds CR or LF (BR-EVT-006, UCR-030-008). A rejection carries an error code only: never a key name, an index, a value or a parser
 // message (INF-SEED-005, TST-UNT-003).
+// The sales settings of one input have one currency (DB-SEED-003 (a), UCR-030-002); the comparison with the Event's existing
+// rows (b) is made by seed.ts after the lock.
 
 export type InputValue = string | number | null;
 /** Every input column of one row, with NULL for an omitted or null nullable column. */
@@ -268,6 +270,23 @@ function parseKaraoke(raw: unknown): KaraokeInitialData | undefined {
 
 const TOP_LEVEL_KEYS = ["event", "entry_ticket_offerings", "goods", "karaoke"] as const;
 
+/** The one currency of the sales settings of an input accepted by parseInitialDataInput (DB-SEED-003 (a)). */
+export function salesCurrencyOf(input: InitialDataInput): string {
+  return input.entry_ticket_offerings[0]?.currency as string;
+}
+
+/**
+ * DB-SEED-003 (b): whether a sales setting in `currency` may be added to an Event whose sales settings
+ * already have the distinct currencies `existing`. No existing one: yes. A mixed state (two or more): no,
+ * whichever currency is asked. This is not the domain rule of a change by the admin API (SPEC-110 §48.1).
+ */
+export function matchesExistingSalesCurrency(
+  currency: string,
+  existing: readonly string[],
+): boolean {
+  return existing.length === 0 || (existing.length === 1 && existing[0] === currency);
+}
+
 /**
  * Parses the raw `INITIAL_DATA_SEED_JSON` text. Never throws. The whole document is validated, the
  * parts that will not be used included (DB-SEED-003): the four top-level keys are always required,
@@ -301,5 +320,12 @@ export function parseInitialDataInput(raw: string | undefined): ParseResult {
     if (value === undefined) return INVALID;
     karaoke = value;
   }
+  // DB-SEED-003 (a): one currency across the sales settings, those of an EXISTING target included.
+  const sales = [
+    ...offerings,
+    ...(goods ?? []),
+    ...(karaoke === null ? [] : [karaoke.sales_configuration]),
+  ];
+  if (new Set(sales.map((row) => row.currency)).size !== 1) return INVALID;
   return { ok: true, value: { event, entry_ticket_offerings: offerings, goods, karaoke } };
 }

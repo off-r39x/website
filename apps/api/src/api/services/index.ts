@@ -2,11 +2,15 @@
 // inside the API process (application services).
 // It must not import hono, routes/, middleware/ or respond.ts (DEV-DEP-001). Business decisions belong to
 // packages/domain and use-case contracts to packages/application.
+import type { EntryOfferingAdminStore as EntryOfferingAdminStorePort } from "./entry-offering-admin.ts";
 import type { RoleAssignmentListStore } from "./role-assignment-list.ts";
 import type { RoleAssignmentMutationStore } from "./role-assignment-mutation.ts";
 
 /** What the app needs of the Role Assignment repository: the list (API-ADM-ROL-001) and the mutations (002 / 003). */
 export type RoleAssignmentStore = RoleAssignmentListStore & RoleAssignmentMutationStore;
+
+/** What the app needs of the Entry Ticket Offering admin repository: API-ADM-ENT-SALES-001 / 002 / 003. */
+export type EntryOfferingAdminStore = EntryOfferingAdminStorePort;
 
 export {
   type AdminAnnouncementClaim,
@@ -56,6 +60,25 @@ export {
   createCheckoutActivationService,
 } from "./checkout-activation.ts";
 export { type ConstraintTable, resolveConstraintViolation } from "./constraint-violation.ts";
+export {
+  type DenialFailure,
+  type EntryOfferingChanges,
+  type EntryOfferingListFilter,
+  type EntryOfferingListPosition,
+  type EntryOfferingRecord,
+  type EntryOfferingUpdateOutcome,
+  type EntrySalesClaim,
+  type EntrySalesCounters,
+  type EntrySalesDenialReasonCode,
+  type EntrySalesDenialStoreInput,
+  type EntrySalesOperationId,
+  entryOfferingDetailOf,
+  entryOfferingItemOf,
+  listEntryOfferingsForAdmin,
+  readEntryOfferingForAdmin,
+  recordEntrySalesDenial,
+  updateEntryOffering,
+} from "./entry-offering-admin.ts";
 export {
   changeFaqItemPublication,
   createFaqItem,

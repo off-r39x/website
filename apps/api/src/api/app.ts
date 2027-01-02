@@ -33,6 +33,7 @@ import type {
   CartPurchaseStore,
   CheckoutContinuation,
   CurrentProfileStore,
+  EntryOfferingAdminStore,
   EntryPurchaseStore,
   EventAdminStore,
   FaqItemStore,
@@ -85,6 +86,8 @@ export interface AppDependencies {
   ownerTicketQr?: OwnerTicketQrDeps;
   /** API-ADM-ROL-001 / 002 / 003. Absent => the routes fail closed (503). */
   roleAssignments?: RoleAssignmentStore;
+  /** API-ADM-ENT-SALES-001 / 002 / 003. Absent => the routes fail closed (503). */
+  entryOfferingsAdmin?: EntryOfferingAdminStore;
   /** API-ADM-CNT-003 to 008 and 015. Absent => the routes fail closed (503). */
   faqItems?: FaqItemStore;
   /** API-ADM-CNT-009 to 012. Absent => the routes fail closed (503). */

@@ -2,6 +2,7 @@ export { createAdminAnnouncementsRpc } from "./admin-announcements-rpc.ts";
 export { createAdminEventRpc } from "./admin-event-rpc.ts";
 export { createAdminFaqsRpc } from "./admin-faqs-rpc.ts";
 export { createAdminRolesRpc } from "./admin-roles-rpc.ts";
+export { createAdminSalesRpc } from "./admin-sales-rpc.ts";
 export { createAdminSponsorLogosRpc } from "./admin-sponsor-logos-rpc.ts";
 export { createPublicReadRpc } from "./public-rpc.ts";
 export { type AppType, createPublicRpc } from "./rpc.ts";
@@ -24,6 +25,17 @@ export {
   adminAnnouncementUpdateRequestSchema,
 } from "./schemas/announcement.ts";
 export { successSchema } from "./schemas/common.ts";
+export {
+  type EntryOfferingDetail,
+  type EntryOfferingList,
+  type EntryOfferingListItem,
+  type EntryOfferingUpdateRequest,
+  entryOfferingDetailSchema,
+  entryOfferingListQuerySchema,
+  entryOfferingListResponseSchema,
+  entryOfferingRefParamSchema,
+  entryOfferingUpdateRequestSchema,
+} from "./schemas/entry-offering-admin.ts";
 export {
   type EntryTicketDetail,
   type EntryTicketList,

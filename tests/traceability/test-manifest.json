@@ -405,7 +405,9 @@
         "BR-NTF-003",
         "BR-EVT-002",
         "SPEC-030-8.2",
-        "BR-EVT-006"
+        "BR-EVT-006",
+        "BR-SAL-008",
+        "BR-SAL-009"
       ],
       "system_invariant_ids": [],
       "api_operation_ids": [],
@@ -418,10 +420,10 @@
       "expected_http": null,
       "expected_domain_postconditions": [
         "each exported constant equals the canonical set with no duplicates",
-        "no extra exports beyond assertNever, the SPEC-030 9.2 display-name policy (DISPLAY_NAME_MAX_CODE_POINTS, normalizeDisplayName), the PR-L2-3 public Entry sales state function evaluatePublicEntryAvailability, and the PR-L1-2a purchase eligibility (PURCHASE_REASONS, evaluatePurchaseEligibility) and Order Purpose (deriveOrderPurpose), the PR-GK-4 public Goods sales state function evaluatePublicSaleAvailability, and the PR-L1-3b Checkout Session expiry (CHECKOUT_SESSION_LIFETIME_SECONDS, CHECKOUT_EXPIRES_AT_MARGIN_SECONDS, checkoutSessionExpiresAt) and provider call budget (CHECKOUT_PROVIDER_CALL_BUDGET_MS)",
         "PR-L2-5-0 (SPEC-030 section 8.2): @off-r39x/domain also exports PUBLICATION_TRANSITIONS, isAllowedPublicationTransition and publicationSourcesOf (the Publication State transition table)",
         "PR-L2-5d-3: @off-r39x/domain also exports SPONSOR_LOGO_PUBLICATION_ACTIONS and sponsorLogoPublicationTargetOf",
-        "UCR-030-008 (SPEC-030 BR-EVT-006): @off-r39x/domain also exports isSingleLineEventName (the Event name rule)"
+        "UCR-030-008 (SPEC-030 BR-EVT-006): @off-r39x/domain also exports isSingleLineEventName (the Event name rule)",
+        "no extra exports beyond assertNever, the SPEC-030 9.2 display-name policy (DISPLAY_NAME_MAX_CODE_POINTS, normalizeDisplayName), the PR-L2-3 public Entry sales state function evaluatePublicEntryAvailability, and the PR-L1-2a purchase eligibility (PURCHASE_REASONS, evaluatePurchaseEligibility) and Order Purpose (deriveOrderPurpose), the PR-GK-4 public Goods sales state function evaluatePublicSaleAvailability, and the PR-L1-3b Checkout Session expiry (CHECKOUT_SESSION_LIFETIME_SECONDS, CHECKOUT_EXPIRES_AT_MARGIN_SECONDS, checkoutSessionExpiresAt) and provider call budget (CHECKOUT_PROVIDER_CALL_BUDGET_MS), and the PR-L2-6 sales setting change rules (isCapacityAtLeastReserved, isCurrencyChangeAllowed)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -16746,9 +16748,7 @@
       "test_case_id": "TC-DEV-DB-001-001",
       "level": "Unit",
       "suite": "unit",
-      "upstream_rule_ids": [
-        "DEV-DB-001"
-      ],
+      "upstream_rule_ids": ["DEV-DB-001"],
       "system_invariant_ids": [],
       "api_operation_ids": [],
       "db_constraint_names": [],
@@ -16774,7 +16774,8 @@
         "PR-L1-4b: @off-r39x/db root also exports createEntryConfirmationRepository, confirmEntryPurchaseOnTransaction and isPaymentReferenceRace (the Entry purchase confirmation of SPEC-110 section 32.1 and its REL-PAY-017 23505 test), so it exports exactly the 42 runtime names",
         "PR-L1-5b: @off-r39x/db root also exports createOwnerTicketReadRepository (the owner Entry Ticket reads of API-TKT-001 / 002, UCR-110-034), so it exports exactly the 43 runtime names",
         "PR-L1-5c: @off-r39x/db root also exports createOwnerTicketQrRepository (the Entry QR display and first issue of API-TKT-003, UCR-110-035), so it exports exactly the 44 runtime names",
-        "PR-L1-4c-2: @off-r39x/db root also exports createWebhookSettlementRepository (the settlement of a Stripe Checkout Event, API-WHK-001), so it exports exactly the 45 runtime names"
+        "PR-L1-4c-2: @off-r39x/db root also exports createWebhookSettlementRepository (the settlement of a Stripe Checkout Event, API-WHK-001), so it exports exactly the 45 runtime names",
+        "PR-L2-6: @off-r39x/db root also exports createEntryOfferingAdminRepository (API-ADM-ENT-SALES-001 / 002 / 003), so it exports exactly the 46 runtime names (with createWebhookSettlementRepository of PR-L1-4c-2, createOwnerTicketQrRepository of PR-L1-5c, createOwnerTicketReadRepository of PR-L1-5b, createSponsorLogoAdminRepository of PR-L2-5d-1, createAnnouncementAdminRepository of PR-L2-5c-1, createEventRepository of PR-L2-5a, createFaqItemRepository of PR-L2-5b-1 and the three names of PR-L1-4b)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -20884,7 +20885,13 @@
       "test_case_id": "TC-SEC-API-015-001",
       "level": "API",
       "suite": "api",
-      "upstream_rule_ids": ["SPEC-110-13.1", "SEC-API-015", "SEC-API-022", "UCR-110-033", "API-ADM-CNT-021"],
+      "upstream_rule_ids": [
+        "SPEC-110-13.1",
+        "SEC-API-015",
+        "SEC-API-022",
+        "UCR-110-033",
+        "API-ADM-CNT-021"
+      ],
       "system_invariant_ids": [],
       "api_operation_ids": [
         "API-AUTH-003",
@@ -20909,7 +20916,8 @@
         "API-ADM-CNT-007",
         "API-ADM-CNT-008",
         "API-ADM-CNT-015",
-        "API-ADM-CNT-021"
+        "API-ADM-CNT-021",
+        "API-ADM-ENT-SALES-003"
       ],
       "db_constraint_names": [],
       "preconditions": "Synthetic createApp harnesses of each Operation with recording stores and the in-memory rate limit; no database or Provider",
@@ -21008,7 +21016,8 @@
         "PR-L2-5b-2 (API-ADM-CNT-005 / 006): the runtime surface gains adminFaqCreateRequestSchema and adminFaqUpdateRequestSchema, 87 runtime values in all, and AppType carries POST /api/v1/admin/faqs and PATCH /api/v1/admin/faqs/:faq_ref; the change is by the specification (new Operations), not by the implementation",
         "PR-L2-5d-3 (API-ADM-CNT-021): the runtime surface gains sponsorLogoPublicationRequestSchema, 88 runtime values in all with the two of PR-L2-5b-2",
         "仕様による変更（PR-L1-5b、UCR-110-034）: the runtime surface gains createSelfEntryTicketsRpc, entryTicketListQuerySchema, entryTicketListResponseSchema, entryTicketDetailResponseSchema and ticketRefParamSchema, 93 runtime values in all; AppType carries GET /api/v1/self/entry-tickets and GET /api/v1/self/entry-tickets/:ticket_ref, and createSelfEntryTicketsRpc registers only those two GET routes (API-TKT-001, API-TKT-002)",
-        "仕様による変更（PR-L1-5c、UCR-110-035）: the runtime surface gains entryTicketQrResponseSchema, 94 runtime values in all; AppType carries GET /api/v1/self/entry-tickets/:ticket_ref/qr, and createSelfEntryTicketsRpc also registers that GET route (API-TKT-003: a guard, an admission and a handler)"
+        "仕様による変更（PR-L1-5c、UCR-110-035）: the runtime surface gains entryTicketQrResponseSchema, 94 runtime values in all; AppType carries GET /api/v1/self/entry-tickets/:ticket_ref/qr, and createSelfEntryTicketsRpc also registers that GET route (API-TKT-003: a guard, an admission and a handler)",
+        "PR-L2-6 (API-ADM-ENT-SALES-001 / 002 / 003): the runtime surface gains createAdminSalesRpc, entryOfferingListQuerySchema, entryOfferingListResponseSchema, entryOfferingRefParamSchema, entryOfferingUpdateRequestSchema and, for the pre-commit response check (plan v1.9), entryOfferingDetailSchema, 100 runtime values in all with the one of PR-L1-5c, the five of PR-L1-5b, the three of PR-L2-5-0, the five of PR-L2-5d-1, the four of PR-L2-5c-1, the four of PR-L2-5a, the six of PR-L2-5b-1, the two of PR-L2-5c-2, the two of PR-L2-5d-2, the two of PR-L2-5b-2 and the one of PR-L2-5d-3 (the item schema is not exported)"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -22484,7 +22493,8 @@
         "PR-L2-5b-3: POST /api/v1/admin/faqs/:faq_ref/publish, /archive and /restore-draft (API-ADM-CNT-007 / 008 / 015) are three new templates, so the list has 53 templates in all (rows 4ac, 4ad and 4ae, a 403 for a verified Principal with no Role); the change is by the specification (new Operations), not by the implementation",
         "PR-L2-5d-3: the publication template of API-ADM-CNT-021 is the 54th template, so the list has 54 templates in all (with the three Announcement command templates of PR-L2-5c-3 and the three FAQ command templates of PR-L2-5b-3); it is an allowed http_route value (row 4y)",
         "仕様による変更（PR-L1-5b、UCR-110-034）: PR-L1-5b adds the two owner Entry Ticket templates, /api/v1/self/entry-tickets (API-TKT-001) and /api/v1/self/entry-tickets/:ticket_ref (API-TKT-002), so http_route takes 56 templates in all; a 200 read of each records its template and never the ticket reference in http_route",
-        "仕様による変更（PR-L1-5c、UCR-110-035）: /api/v1/self/entry-tickets/:ticket_ref/qr (API-TKT-003) is the 57th http_route template (row 4i-4, a 200); neither the ticket reference nor the payload is in http_route"
+        "仕様による変更（PR-L1-5c、UCR-110-035）: /api/v1/self/entry-tickets/:ticket_ref/qr (API-TKT-003) is the 57th http_route template (row 4i-4, a 200); neither the ticket reference nor the payload is in http_route",
+        "PR-L2-6 (merged after PR-L2-5d-1, PR-L2-5c-1, PR-L2-5a, PR-L2-5b-1, PR-L2-5c-3, PR-L2-5b-3 and PR-L2-5d-3): GET /api/v1/admin/entry-offerings (API-ADM-ENT-SALES-001) and GET / PATCH /api/v1/admin/entry-offerings/:offering_ref (API-ADM-ENT-SALES-002 / 003) are two more templates, so the list has 59 templates in all with the command templates of PR-L2-5c-3, PR-L2-5b-3 and PR-L2-5d-3, the two owner Entry Ticket templates of PR-L1-5b and the Entry Ticket QR template of PR-L1-5c (rows 4s and 4t, a list and a detail 403 for a verified Principal with no Role); the change is by the specification (new Operations), not by the implementation"
       ],
       "expected_db_postconditions": [],
       "expected_provider_postconditions": [],
@@ -51081,6 +51091,1806 @@
       "critical": false
     },
     {
+      "test_case_id": "TC-API-ADM-READ-001-002",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "API-ADM-ENT-SALES-001",
+        "API-QRY-002",
+        "API-QRY-005",
+        "SEC-API-011"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-001"],
+      "db_constraint_names": [],
+      "preconditions": "Pure functions and Zod schemas read by name from the packages; synthetic values only; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "TC-API-ADM-READ-001-002 entryOfferingListQuerySchema is the SPEC-110 §48.3.11 allowlist (API-ADM-READ-001, API-ADM-READ-003, API-QRY-001, API-QRY-004)",
+        "TC-API-ADM-READ-001-002 an empty query is { limit: 30 }, sale_control_state is ENABLED or SUSPENDED, and a string limit from 1 to 100 is coerced",
+        "TC-API-ADM-READ-001-002 the cursor is 1 to 512 characters; the sort, offset, a column, an Event selector and any other key are refused"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "SEC-API-012", "BR-SAL-010"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Pure functions and Zod schemas read by name from the packages; synthetic values only; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-001 entryOfferingUpdateRequestSchema is a strict body that has an edit field (SPEC-110 §48.1 Zod and Body types, SEC-API-012, TST-API-002)",
+        "TC-API-ADM-ENT-SALES-003-001 every allowlisted field parses to itself (name trimmed) and is optional; expected_updated_at rides along",
+        "TC-API-ADM-ENT-SALES-003-001 held_quantity, committed_quantity, an Event or Internal ID, the reference, the price object and a timestamp the server owns are refused whatever the value, alone or with a valid field (BR-SAL-008, SEC-API-012)",
+        "TC-API-ADM-ENT-SALES-003-001 an empty body and a body of expected_updated_at only are refused (no edit field); an array, null and a scalar are refused",
+        "TC-API-ADM-ENT-SALES-003-001 offeringRefParam is a canonical UUID of any case, lower-cased; nil, max, a non-UUID and a padded value are refused (SPEC-110 §9 publicRefInput)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-002",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "API-QRY-005"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Pure functions and Zod schemas read by name from the packages; synthetic values only; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-002 the type and range of each field (SPEC-110 §48.1 Body types, UCR-110-028, SPEC-110 §10 isoUtc)",
+        "TC-API-ADM-ENT-SALES-003-002 unit_amount is a JSON integer 0..99,999,999: 100,000,000, -1, 1.5, a string and null are refused",
+        "TC-API-ADM-ENT-SALES-003-002 sales_capacity is 0..2,147,483,647 and purchase_limit is 1..2,147,483,647 (integers, not null)",
+        "TC-API-ADM-ENT-SALES-003-002 currency is three upper-case letters: JPY and USD pass; jpy, JP, JPYY, a digit and null are refused",
+        "TC-API-ADM-ENT-SALES-003-002 sale_control_state is ENABLED or SUSPENDED and nothing else",
+        "TC-API-ADM-ENT-SALES-003-002 every instant is isoUtc with exactly three fractional digits and Z: whole seconds, one, two and four digits, an offset, a space, a date only and a non-string are refused, for the sales, the check-in and the expected_updated_at fields",
+        "TC-API-ADM-ENT-SALES-003-002 null is refused for name, unit_amount, currency, sales_*, sale_control_state, sales_capacity, purchase_limit and expected_updated_at, and accepted for description, checkin_opens_at and checkin_closes_at (null clears the value)",
+        "TC-API-ADM-ENT-SALES-003-002 description is not trimmed; a lone surrogate and U+0000 are refused; a surrogate pair, a newline and an empty string are kept"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-003",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "BR-SAL-010", "BR-SAL-011"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Pure functions and Zod schemas read by name from the packages; synthetic values only; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-003 the period is judged by Zod only when both fields are in the body (SPEC-110 §48.1 Zod, BR-SAL-003, UCR-110-028)",
+        "TC-API-ADM-ENT-SALES-003-003 sales_starts_at must be before sales_ends_at when both are present: equal and reversed are refused, one millisecond earlier passes",
+        "TC-API-ADM-ENT-SALES-003-003 checkin_opens_at must be before checkin_closes_at when both are non-null; a null on either side is not compared",
+        "TC-API-ADM-ENT-SALES-003-003 a body with only one end of a period passes Zod whatever the instant is (the current row decides, 422 in the transaction)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-BR-SAL-010-101",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": ["BR-SAL-010"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Pure functions and Zod schemas read by name from the packages; synthetic values only; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "TC-BR-SAL-010-101 the name of API-ADM-ENT-SALES-003 is trimmed and then judged by BR-SAL-010 (SPEC-030 BR-SAL-010, UCR-030-005, SPEC-100 DB-SAL-003)",
+        "TC-BR-SAL-010-101 the parsed name is the trimmed value, for each of the 25 trimmed code points on both sides; 200 code points (with a surrogate pair) pass",
+        "TC-BR-SAL-010-101 an empty or white-space-only name, null, 201 code points, a Cc inside (U+0000, U+0085, a tab), a lone surrogate and a non-string are refused, never repaired",
+        "TC-BR-SAL-010-101 the request schema and the domain normalizeSaleName agree on every value of this set (api-contract keeps its own copy of the rule and does not import the domain, so a divergence must fail here): the same accept / refuse and, when accepted, the same trimmed name"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-BR-SAL-011-101",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": ["BR-SAL-011"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Pure functions and Zod schemas read by name from the packages; synthetic values only; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "TC-BR-SAL-011-101 the unit_amount of API-ADM-ENT-SALES-003 is within 0..99,999,999 and is never cut (SPEC-030 BR-SAL-011, UCR-030-006, SPEC-100 DB-MNY-003)",
+        "TC-BR-SAL-011-101 99,999,999 passes and is returned as it is; 100,000,000 and a larger value are refused (no clamp)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-001-302",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "API-ADM-ENT-SALES-001",
+        "API-ADM-ENT-SALES-002",
+        "API-ADM-ENT-SALES-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-ENT-SALES-001",
+        "API-ADM-ENT-SALES-002",
+        "API-ADM-ENT-SALES-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Pure functions and Zod schemas read by name from the packages; synthetic values only; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "TC-API-001-302 the route registry holds API-ADM-ENT-SALES-001 / 002 / 003 (SPEC-110 §56.1, API-RLC-001, API-RLC-007, SEC-ABU-029, DEV-RLM-005, TST-API-001)",
+        "TC-API-001-302 ROUTES has GET list and GET detail in class self_read and PATCH detail in class admin_mutation with the Stage 3 reference offering_ref, each once",
+        "TC-API-001-302 classifyRequest gives each method and path its class and Operation, and only that method: POST and DELETE of the detail, PUT, PATCH of the list and a trailing slash are unclassified; no admin Karaoke or Goods sales route is registered by this change",
+        "TC-API-001-302 assertRouteRegistry accepts the base ROUTES (class, Stage 3 reference and uniqueness match SPEC-110 §56.1 and API-RLC-006 / 007), and both templates are logged http_route values"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-BR-SAL-008-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": ["BR-SAL-008", "INV-010-01"],
+      "system_invariant_ids": ["INV-010-01"],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Pure functions and Zod schemas read by name from the packages; synthetic values only; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "TC-BR-SAL-008-001 isCapacityAtLeastReserved: capacity >= held + committed, in bigint (SPEC-030 BR-SAL-008, DI-030-004)",
+        "TC-BR-SAL-008-001 the boundary: equal to held + committed is allowed, one below is not, above is",
+        "TC-BR-SAL-008-001 two counters near the int4 maximum are summed without overflow: 2,147,483,647 + 2,147,483,647 needs a capacity of 4,294,967,294, which a capacity of 2,147,483,647 is below"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-BR-SAL-009-001",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": ["BR-SAL-009"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Pure functions and Zod schemas read by name from the packages; synthetic values only; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "TC-BR-SAL-009-001 isCurrencyChangeAllowed: the new currency equals one of the other sales settings (SPEC-030 BR-SAL-009, UCR-030-002)",
+        "TC-BR-SAL-009-001 no other sales setting: any currency is allowed",
+        "TC-BR-SAL-009-001 the others are all JPY: JPY is allowed, USD is not",
+        "TC-BR-SAL-009-001 the others are mixed (a state the rule forbids): either present currency is allowed, so that the mix can be corrected one setting at a time; a third currency is not"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-001-001",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "API-ADM-ENT-SALES-001",
+        "API-QRY-002",
+        "API-QRY-005",
+        "SEC-AZ-012"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-001"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with in-memory doubles from tests/harness/api/entry-sales-rig.ts (stub verifier, Principal source, recording Offering store, deterministic limiter clock); synthetic data only; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.INSIDE_STATEMENT", "SALES.STORE_THROWS"],
+      "expected_http": [200, 400, 500, 503],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-001-001 the list: shape, filter, signed cursor, fail closed (SPEC-110 §48.1, §48.3.11, §12 API-QRY-004 / 005, REL-DB-009)",
+        "TC-API-ADM-ENT-SALES-001-001 (a) the list is 200 with ten-key items, newest first, the counters included and no Internal ID; an empty store is a 200 with an empty list",
+        "TC-API-ADM-ENT-SALES-001-001 (b) sale_control_state reaches the store as the filter; an unknown value, a sort and an unknown key are 400 VALIDATION_FAILED and the store is not read",
+        "TC-API-ADM-ENT-SALES-001-001 (c) a page with more rows has a next_cursor that opens, with the same key and filter, to the last item's (created_at, offering_ref); the cursor is good for another limit",
+        "TC-API-ADM-ENT-SALES-001-001 (d) a tampered cursor, a cursor of another filter, a dropped filter, another key and a cursor of another Operation are 400 VALIDATION_FAILED, the store is not read and the first page is not returned instead",
+        "TC-API-ADM-ENT-SALES-001-001 (e) no cursor key is 503 and the store is not read; an unavailable store is 503 DATABASE_TEMPORARY_FAILURE (never an empty list); a throwing store is 500; a row that does not fit the item schema is 500 with no items; no dependency is 503"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-002-001",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-002", "SEC-AZ-012"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-002"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with in-memory doubles from tests/harness/api/entry-sales-rig.ts (stub verifier, Principal source, recording Offering store, deterministic limiter clock); synthetic data only; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.INSIDE_STATEMENT", "SALES.STORE_THROWS"],
+      "expected_http": [200, 400, 404, 500, 503],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-002-001 the detail: path, 404, 503, no query (SPEC-110 §48.1)",
+        "TC-API-ADM-ENT-SALES-002-001 a stored Offering is 200 with the fourteen-key detail; the reference is lower-cased for the store; the query is not read",
+        "TC-API-ADM-ENT-SALES-002-001 a path that is not a UUID is 400 before the store; an unknown Offering is 404 RESOURCE_NOT_FOUND; an unavailable store is 503; a throwing store is 500; a row that does not fit the schema is 500; no dependency is 503"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-004",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "SEC-API-012", "API-IDM-004"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with in-memory doubles from tests/harness/api/entry-sales-rig.ts (stub verifier, Principal source, recording Offering store, deterministic limiter clock); synthetic data only; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 400, 401, 403, 415, 503],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-004 the order of the checks of PATCH: caller, body, path, Stage 3, Idempotency-Key, store (SPEC-110 §24, §24.1, API-IDM-011, plan D-4)",
+        "TC-API-ADM-ENT-SALES-003-004 (a) no token is 401, an unverified Email is 403 EMAIL_VERIFICATION_REQUIRED and a Principal with no Business Profile is 403: the store is not reached and no Stage 3 counter is written",
+        "TC-API-ADM-ENT-SALES-003-004 (b) a Principal who lacks entry_sales.manage is 403 even with a malformed body, a bad path and a bad key: the guard comes before everything else; only the Capability denial audit may be written",
+        "TC-API-ADM-ENT-SALES-003-004 (c) a Content-Type that is missing or not JSON is 415 UNSUPPORTED_MEDIA_TYPE; a body that is not JSON, empty, or has a duplicate key is 400 MALFORMED_REQUEST; a Zod failure is 400 VALIDATION_FAILED (details null, no data): the store is not reached and no Stage 3 counter is written",
+        "TC-API-ADM-ENT-SALES-003-004 (d) a path that is not a UUID (or is nil or max) is 400 VALIDATION_FAILED before Stage 3 and the store; a bad body wins over a bad path",
+        "TC-API-ADM-ENT-SALES-003-004 (e) the Idempotency-Key is required and 16 to 128 printable ASCII characters: a missing, short, long, non-ASCII or tab key is 400 VALIDATION_FAILED and the store is not reached; 16 and 128 characters are accepted",
+        "TC-API-ADM-ENT-SALES-003-004 (f) the Role is evaluated on every request, never remembered: after the Administrator Role is revoked the next request is 403 and the store is not reached again (AR-ROLE-005, AR-ROLE-016)",
+        "TC-API-ADM-ENT-SALES-003-004 (g) an app given no entryOfferingsAdmin dependency is 503 TEMPORARY_UNAVAILABLE (retryable, details null) for an Administrator: the Operation fails closed"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-005",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "API-IDM-004", "SEC-AZ-012"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with in-memory doubles from tests/harness/api/entry-sales-rig.ts (stub verifier, Principal source, recording Offering store, deterministic limiter clock); synthetic data only; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.DB.INSIDE_STATEMENT",
+        "SALES.STORE_THROWS",
+        "SALES.STATEMENT_TIMEOUT",
+        "SALES.CHECK_VIOLATION"
+      ],
+      "expected_http": [200, 404, 409, 422, 500, 503],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-005 PATCH answers what the store reports (SPEC-110 §21, §48.1, §50, §51, API-IDM-006, REL-DB-002, UCR-110-028)",
+        "TC-API-ADM-ENT-SALES-003-005 (a) updated, noop and replay are 200 with the fourteen-key detail of the row the store returns and Cache-Control no-store",
+        "TC-API-ADM-ENT-SALES-003-005 (b) reused is 409 IDEMPOTENCY_KEY_REUSED, stale is 409 STATE_CONFLICT, not_found is 404 RESOURCE_NOT_FOUND (details null, not retryable, no data)",
+        "TC-API-ADM-ENT-SALES-003-005 (c) a rule violation of the period, the capacity or the currency is 422 DOMAIN_RULE_VIOLATION with details null and no data, never 400 and never 409",
+        "TC-API-ADM-ENT-SALES-003-005 (d) an unavailable database and an outcome that is not known are 503 DATABASE_TEMPORARY_FAILURE (retryable, details null, no data): never a success",
+        "TC-API-ADM-ENT-SALES-003-005 (e) a store that throws is 500 INTERNAL_ERROR, SQLSTATE 57014 is 503, FP.DB.INSIDE_STATEMENT is 503, and a CHECK violation (23514) is 500 INTERNAL_ERROR, never 422 or 400 (SPEC-110 §50, G-2)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-006",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "OBS-AUD-012"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with in-memory doubles from tests/harness/api/entry-sales-rig.ts (stub verifier, Principal source, recording Offering store, deterministic limiter clock); synthetic data only; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 500],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-006 the 200 body is the detail schema and nothing else (SPEC-110 §48.1, DEV-API-003)",
+        "TC-API-ADM-ENT-SALES-003-006 the 200 carries exactly the fourteen keys, no Internal ID, no event_id, no created_at; unit_price is { amount, currency } with a decimal-text amount; the instants are milliseconds",
+        "TC-API-ADM-ENT-SALES-003-006 a store row that does not fit the schema is 500 INTERNAL_ERROR with no data, whichever success the store reports: held + committed over the capacity, a period that is not increasing, an instant without milliseconds, an amount with a leading zero, a lower-case currency, an upper-case reference, a negative counter, a purchase limit of 0",
+        "TC-API-ADM-ENT-SALES-003-006 the store gets the claim, the Actor, the Offering, the validated changes (name trimmed, absent fields absent), expected_updated_at and the audit context; the Actor is the Principal's, whatever a header says"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-007",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "API-IDM-004"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with in-memory doubles from tests/harness/api/entry-sales-rig.ts (stub verifier, Principal source, recording Offering store, deterministic limiter clock); synthetic data only; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-007 the request digest is of the validated request, so that the same meaning is the same request (API-IDM-005, API-IDM-006)",
+        "TC-API-ADM-ENT-SALES-003-007 a different key order, spaces around the name and an upper-case path give the same digest; another value, another field, another Offering and expected_updated_at present or not give another one"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-RLM-004-299",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": ["TST-RLM-004", "API-ADM-ENT-SALES-003"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with in-memory doubles from tests/harness/api/entry-sales-rig.ts (stub verifier, Principal source, recording Offering store, deterministic limiter clock); synthetic data only; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 400, 403, 404, 429],
+      "expected_domain_postconditions": [
+        "TC-RLM-004-299 Stage 3 of the real routes: the admin_mutation.resource counter is consumed after the authorization check, by the Offering of the path (SPEC-110 §24.1, §56.1, API-RLC-005, API-RLC-007, SEC-ABU-013, SEC-ABU-029, TST-RLM-004)",
+        "TC-RLM-004-299 (a) a caller who may not manage Entry sales (Staff only, no Role) and a request with a bad body or path consume no counter: afterwards the Administrator still has the whole allowance",
+        "TC-RLM-004-299 (b) a 404 after Stage 3 keeps its counter: with an allowance of 2 the third request for the same Offering is 429 RATE_LIMIT_EXCEEDED with Retry-After and does not reach the store; another Offering is not limited",
+        "TC-RLM-004-299 (c) the list and the detail are self_read and do not use the PATCH counter (API-RLC-005): after the allowance of PATCH is spent they still answer 200"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-OBS-AUD-012-003",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": ["OBS-AUD-012", "OBS-AUD-005"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with in-memory doubles from tests/harness/api/entry-sales-rig.ts (stub verifier, Principal source, recording Offering store, deterministic limiter clock); synthetic data only; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["SALES.STORE_THROWS"],
+      "expected_http": [400, 409, 422, 500],
+      "expected_domain_postconditions": [
+        "TC-OBS-AUD-012-003 the refusals of PATCH that are audited are exactly the 409 STATE_CONFLICT and the 422 DOMAIN_RULE_VIOLATION after the guard (SPEC-160 §37 UCR-160-008, OBS-AUD-012, §34, §36.3)",
+        "TC-OBS-AUD-012-003 (a) a stale expected_updated_at writes one denial: reason STATE_CONFLICT, the Offering as the target, the Administrator as actor and effective role, no summary",
+        "TC-OBS-AUD-012-003 (b) a period or currency violation writes one denial with reason DOMAIN_RULE_VIOLATION and no summary; a capacity violation writes the four counters with the requested capacity as the after value",
+        "TC-OBS-AUD-012-003 (c) no denial is written for 400, 404, 429, 503, a reused key, a 500, a replay, a NOOP or a success: those are Application Log only (UCR-160-008 (3))"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-AUD-012-004",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": ["OBS-AUD-012", "OBS-AUD-006"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with in-memory doubles from tests/harness/api/entry-sales-rig.ts (stub verifier, Principal source, recording Offering store, deterministic limiter clock); synthetic data only; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["SALES.DENIAL_UNAVAILABLE", "SALES.DENIAL_THROWS", "FAILED_UNEXPECTED"],
+      "expected_http": [409, 422],
+      "expected_domain_postconditions": [
+        "TC-OBS-AUD-012-004 a denial audit that cannot be written does not change the answer of PATCH (SPEC-160 §36.3, TST-OBS-005)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": ["observability.audit.write_failed"],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-AR-ROLE-016-001",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": ["AR-ROLE-016", "SEC-AZ-012"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-ENT-SALES-001",
+        "API-ADM-ENT-SALES-002",
+        "API-ADM-ENT-SALES-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with in-memory doubles from tests/harness/api/entry-sales-rig.ts (stub verifier, Principal source, recording Offering store, deterministic limiter clock); synthetic data only; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 401, 403],
+      "expected_domain_postconditions": [
+        "TC-AR-ROLE-016-001 only an active Administrator with entry_sales.manage reaches API-ADM-ENT-SALES-001 / 002 / 003; every other signed-in caller is 403 AUTHORIZATION_DENIED before any Offering is read or written (AR-ROLE-005, AR-ROLE-016, SEC-AZ-009, TST-AUTH-002)",
+        "TC-AR-ROLE-016-001 (d) what the request says does not decide who the Actor is: a header, a body field or a query naming a Role, a Capability or another Profile does not turn a Staff-only Principal into an Administrator (DEV-API-005, AR-ROLE-004, TST-API-002)",
+        "TC-AR-ROLE-016-001 (e) the guard comes before the body and the path: a Staff-only Principal sending a malformed body, an unknown field, a text/plain Content-Type or a bad path gets 403, never 400 or 415"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": ["authorization.decision.completed"],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-AR-ROLE-017-001",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": ["AR-ROLE-017", "SEC-AZ-012"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-ENT-SALES-001",
+        "API-ADM-ENT-SALES-002",
+        "API-ADM-ENT-SALES-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with in-memory doubles from tests/harness/api/entry-sales-rig.ts (stub verifier, Principal source, recording Offering store, deterministic limiter clock); synthetic data only; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 403],
+      "expected_domain_postconditions": [
+        "TC-AR-ROLE-017-001 / TC-AR-ROLE-018-001 no other Capability is an authority for Entry sales (SPEC-060 AR-ROLE-017 / 018, SPEC-110 §48.1)",
+        "TC-AR-ROLE-017-001 the Capability table keeps entry_sales.manage as its own Capability of ADMINISTRATOR, different from tickets.manage.read and karaoke_sales.manage, and the route module names entry_sales.manage and no tickets.manage.read",
+        "TC-AR-ROLE-017-001 (dynamic) API-ADM-ENT-SALES-001 / 002 / 003: a Principal whose only Capability is tickets.manage.read (the Administrator Role does not matter) is 403 AUTHORIZATION_DENIED; no store function that reads or writes is called, no Stage 3 counter is written and one CAPABILITY_DENIED event is logged",
+        "TC-AR-ROLE-017-001 control: the same Principal with entry_sales.manage as its only Capability is allowed on all three Operations, so the refusals above come from the missing Capability"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": ["authorization.decision.completed"],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-AR-ROLE-018-001",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": ["AR-ROLE-018", "SEC-AZ-012"],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-ENT-SALES-001",
+        "API-ADM-ENT-SALES-002",
+        "API-ADM-ENT-SALES-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with in-memory doubles from tests/harness/api/entry-sales-rig.ts (stub verifier, Principal source, recording Offering store, deterministic limiter clock); synthetic data only; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [403],
+      "expected_domain_postconditions": [
+        "TC-AR-ROLE-018-001 the route module names no recovery Capability: recovery.exception.execute is not an authority for the Operations, and it is not read from the request",
+        "TC-AR-ROLE-018-001 (dynamic) API-ADM-ENT-SALES-001 / 002 / 003: a Principal whose only Capability is recovery.exception.execute (the Administrator Role does not matter) is 403 AUTHORIZATION_DENIED; no store function that reads or writes is called, no Stage 3 counter is written and one CAPABILITY_DENIED event is logged"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": ["authorization.decision.completed"],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-AUD-012-001",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": ["OBS-AUD-012", "OBS-AUD-007"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with in-memory doubles from tests/harness/api/entry-sales-rig.ts (stub verifier, Principal source, recording Offering store, deterministic limiter clock); synthetic data only; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["SALES.DENIAL_UNAVAILABLE", "SALES.DENIAL_THROWS", "FAILED_UNEXPECTED"],
+      "expected_http": [403],
+      "expected_domain_postconditions": [
+        "TC-OBS-AUD-012-001 the Capability denial of a signed-in Actor is written as one denial audit, and a denial that cannot be written does not change the 403 (SPEC-160 §34 / §36.3 / §37 UCR-160-008, OBS-AUD-012, TST-OBS-005)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": ["observability.audit.write_failed"],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-008",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "SEC-API-012"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with in-memory doubles from tests/harness/api/entry-sales-rig.ts (stub verifier, Principal source, recording Offering store, deterministic limiter clock); synthetic data only; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 400],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-008 mass assignment: the Client's counters, identifiers and prices are not an authority (SEC-API-012, SEC-API-013, BR-SAL-008, SPEC-110 §48.1 Zod, §53)",
+        "TC-API-ADM-ENT-SALES-003-008 a body with held_quantity, committed_quantity, event_id, an Internal ID, the reference or a unit_price object is 400 VALIDATION_FAILED (details null, no data, the value is not echoed) and the store is not called, with or without a valid field; the Stage 3 counter is not consumed",
+        "TC-API-ADM-ENT-SALES-003-008 the Principal's Profile, not the request, is the Actor handed to the store, and a client unit_amount is only ever a validated JSON integer: a string amount is 400 before the store"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-012",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "TST-DB-007", "REL-DB-002"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": ["ck_entry_ticket_offerings_capacity"],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["entry_sales.counter_corruption_trigger"],
+      "expected_http": [200, 500],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-012 a CHECK violation after the lock and the re-evaluation is a defect: the repository throws 23514, the API answers 500, nothing is written (SPEC-110 §50, REL-DB-002, TST-DB-005, G-2)",
+        "TC-API-ADM-ENT-SALES-003-012 (a) the repository's update rejects with SQLSTATE 23514 naming ck_entry_ticket_offerings_capacity (it is neither a result nor a 422): the Offering, the replay record and the Audit Events are as they were; the fault fired",
+        "TC-API-ADM-ENT-SALES-003-012 (b) over HTTP it is 500 INTERNAL_ERROR (details null, no data; never 422, 400 or 503), nothing is written and no denial audit is written; the same key succeeds once the fault is gone"
+      ],
+      "expected_db_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-012 a CHECK violation after the lock and the re-evaluation is a defect: the repository throws 23514, the API answers 500, nothing is written (SPEC-110 §50, REL-DB-002, TST-DB-005, G-2)",
+        "TC-API-ADM-ENT-SALES-003-012 (a) the repository's update rejects with SQLSTATE 23514 naming ck_entry_ticket_offerings_capacity (it is neither a result nor a 422): the Offering, the replay record and the Audit Events are as they were; the fault fired",
+        "TC-API-ADM-ENT-SALES-003-012 (b) over HTTP it is 500 INTERNAL_ERROR (details null, no data; never 422, 400 or 503), nothing is written and no denial audit is written; the same key succeeds once the fault is gone"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-DB-008-003",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": ["OBS-AUD-012", "TST-DB-007", "OBS-AUD-006", "API-IDM-004"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the implementation (PR-L2-6 C1); (c) and (d) added after the implementation",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.AUDIT.INSERT_FAILURE"],
+      "expected_http": [200, 500],
+      "expected_domain_postconditions": [
+        "TC-DB-008-003 an Audit Event that cannot be written fails the whole Offering transaction (SPEC-170 TST-DB-008, TST-OBS-003, FP.AUDIT.INSERT_FAILURE, OBS-AUD-007, SPEC-160 §36.1)",
+        "TC-DB-008-003 (a) the repository's update reports audit_write_failed (unexpected, the 42501 of the Audit insert): the Offering is not changed (counters, capacity, updated_at) and no replay record is left; once the privilege is back the same request with the same key succeeds",
+        "TC-DB-008-003 (b) over HTTP the update is 500 INTERNAL_ERROR (42501 is not a temporary failure, so no 503, and no success is reported) and nothing is written; a request that changes nothing writes a NOOP Audit Event too, so it fails the same way",
+        "TC-DB-008-003 (c) after the NOOP Audit Event of a request that changes nothing could not be written, the same key and body is judged again as a first request once the privilege is back: 200 with the current Offering (never 409 IDEMPOTENCY_KEY_REUSED, never a replay), updated_at unchanged, one record with the Offering as its result and one NOOP Audit Event with no changed field (API-IDM-004)",
+        "TC-DB-008-003 (d) the repository's update of a request that changes nothing reports audit_write_failed (unexpected, the 42501 of the Audit insert) when the NOOP Audit Event cannot be written: the replay record claimed in the same transaction is rolled back with it, no Audit Event is left and the row does not change (API-IDM-004)"
+      ],
+      "expected_db_postconditions": [
+        "TC-DB-008-003 an Audit Event that cannot be written fails the whole Offering transaction (SPEC-170 TST-DB-008, TST-OBS-003, FP.AUDIT.INSERT_FAILURE, OBS-AUD-007, SPEC-160 §36.1)",
+        "TC-DB-008-003 (a) the repository's update reports audit_write_failed (unexpected, the 42501 of the Audit insert): the Offering is not changed (counters, capacity, updated_at) and no replay record is left; once the privilege is back the same request with the same key succeeds",
+        "TC-DB-008-003 (b) over HTTP the update is 500 INTERNAL_ERROR (42501 is not a temporary failure, so no 503, and no success is reported) and nothing is written; a request that changes nothing writes a NOOP Audit Event too, so it fails the same way",
+        "TC-DB-008-003 (c) after the NOOP Audit Event of a request that changes nothing could not be written, the same key and body is judged again as a first request once the privilege is back: 200 with the current Offering (never 409 IDEMPOTENCY_KEY_REUSED, never a replay), updated_at unchanged, one record with the Offering as its result and one NOOP Audit Event with no changed field (API-IDM-004)",
+        "TC-DB-008-003 (d) the repository's update of a request that changes nothing reports audit_write_failed (unexpected, the 42501 of the Audit insert) when the NOOP Audit Event cannot be written: the replay record claimed in the same transaction is rolled back with it, no Audit Event is left and the row does not change (API-IDM-004)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-OBS-AUD-012-002",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": ["OBS-AUD-012", "OBS-AUD-006"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.AUDIT.INSERT_FAILURE", "FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK"],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "TC-OBS-AUD-012-002 the denial audit of PATCH is its own short transaction and never throws (SPEC-160 §36.3, §37 UCR-160-008, OBS-AUD-012, TST-OBS-005)",
+        "TC-OBS-AUD-012-002 (a) a STATE_CONFLICT, a DOMAIN_RULE_VIOLATION with the four counters and a CAPABILITY_DENIED write one PRIVILEGED_OPERATION_DENIED / REJECTED event each with the columns UCR-160-008 fixes; no Offering and no replay record is touched",
+        "TC-OBS-AUD-012-002 (b) a denial that cannot be written does not throw: a missing INSERT privilege is { status: failed, failure: unexpected }, a COMMIT whose answer is lost is { status: failed, failure: temporary } (the row was committed before the answer was lost)",
+        "TC-OBS-AUD-012-002 (c) an update whose COMMIT answer is lost is commit_unknown (never a success); the commit was durable, so the same key and body on a healthy pool is a replay: one row change, one Audit Event, one record"
+      ],
+      "expected_db_postconditions": [
+        "TC-OBS-AUD-012-002 the denial audit of PATCH is its own short transaction and never throws (SPEC-160 §36.3, §37 UCR-160-008, OBS-AUD-012, TST-OBS-005)",
+        "TC-OBS-AUD-012-002 (a) a STATE_CONFLICT, a DOMAIN_RULE_VIOLATION with the four counters and a CAPABILITY_DENIED write one PRIVILEGED_OPERATION_DENIED / REJECTED event each with the columns UCR-160-008 fixes; no Offering and no replay record is touched",
+        "TC-OBS-AUD-012-002 (b) a denial that cannot be written does not throw: a missing INSERT privilege is { status: failed, failure: unexpected }, a COMMIT whose answer is lost is { status: failed, failure: temporary } (the row was committed before the answer was lost)",
+        "TC-OBS-AUD-012-002 (c) an update whose COMMIT answer is lost is commit_unknown (never a success); the commit was durable, so the same key and body on a healthy pool is a replay: one row change, one Audit Event, one record"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-016",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-ENT-SALES-003",
+        "DB-IDM-002",
+        "DB-SEED-002",
+        "DB-TIM-003",
+        "DB-TIM-004",
+        "SEC-API-013",
+        "API-IDM-004"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the implementation (PR-L2-6 C1); (e) added after the implementation",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 409],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-016 the statements of the transaction come in the order DB-IDM-002 and SPEC-100 §47 give, lock one row, read the others without a lock and write a column allowlist (DB-IDM-002, SPEC-100 §47, SEC-API-013, REL-DB-001)",
+        "TC-API-ADM-ENT-SALES-003-016 (a) a change with a currency, the same as the row's current one, still takes the advisory lock of the initial data seed (SPEC-110 §48.1 Currency) and sends: SAVEPOINT, the replay record, the advisory lock, the Offering FOR UPDATE, the read of the other sales settings, the UPDATE, the Audit Event, the record's result; the read of the others has neither FOR UPDATE nor FOR SHARE",
+        "TC-API-ADM-ENT-SALES-003-016 (b) a change without a currency takes no advisory lock and reads no other sales setting: SAVEPOINT, the record, the lock, the UPDATE, the Audit Event, the record's result",
+        "TC-API-ADM-ENT-SALES-003-016 (c) the UPDATE assigns only the changed columns and updated_at (a field sent with its current value is not assigned), never a counter, an identifier or created_at, and updated_at is greatest(transaction_timestamp(), date_trunc('milliseconds', old) + 1 ms) (DB-TIM-004)",
+        "TC-API-ADM-ENT-SALES-003-016 (d) a refusal stops before the write: a stale expected_updated_at sends the SAVEPOINT, the record and the lock, then no UPDATE, no Audit Event and no result in the transaction (the denial audit is a later, separate transaction)",
+        "TC-API-ADM-ENT-SALES-003-016 (e) a request that changes nothing writes the replay record and the NOOP Audit Event in the one transaction that judged it, between one BEGIN and one COMMIT, with no UPDATE of the Offering and no separate transaction for the record; with the current currency it also takes the advisory lock and reads the other sales settings (API-IDM-004, DB-IDM-002)"
+      ],
+      "expected_db_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-016 the statements of the transaction come in the order DB-IDM-002 and SPEC-100 §47 give, lock one row, read the others without a lock and write a column allowlist (DB-IDM-002, SPEC-100 §47, SEC-API-013, REL-DB-001)",
+        "TC-API-ADM-ENT-SALES-003-016 (a) a change with a currency, the same as the row's current one, still takes the advisory lock of the initial data seed (SPEC-110 §48.1 Currency) and sends: SAVEPOINT, the replay record, the advisory lock, the Offering FOR UPDATE, the read of the other sales settings, the UPDATE, the Audit Event, the record's result; the read of the others has neither FOR UPDATE nor FOR SHARE",
+        "TC-API-ADM-ENT-SALES-003-016 (b) a change without a currency takes no advisory lock and reads no other sales setting: SAVEPOINT, the record, the lock, the UPDATE, the Audit Event, the record's result",
+        "TC-API-ADM-ENT-SALES-003-016 (c) the UPDATE assigns only the changed columns and updated_at (a field sent with its current value is not assigned), never a counter, an identifier or created_at, and updated_at is greatest(transaction_timestamp(), date_trunc('milliseconds', old) + 1 ms) (DB-TIM-004)",
+        "TC-API-ADM-ENT-SALES-003-016 (d) a refusal stops before the write: a stale expected_updated_at sends the SAVEPOINT, the record and the lock, then no UPDATE, no Audit Event and no result in the transaction (the denial audit is a later, separate transaction)",
+        "TC-API-ADM-ENT-SALES-003-016 (e) a request that changes nothing writes the replay record and the NOOP Audit Event in the one transaction that judged it, between one BEGIN and one COMMIT, with no UPDATE of the Offering and no separate transaction for the record; with the current currency it also takes the advisory lock and reads the other sales settings (API-IDM-004, DB-IDM-002)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-017",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "SEC-AZ-012"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-017 the runtime role can read and update an Offering and nothing else: no INSERT, no DELETE, and the repository sends neither (SEC-DB-001, SEC-DB-003, TST-DB-006)",
+        "TC-API-ADM-ENT-SALES-003-017 app_api_runtime has SELECT and UPDATE and no INSERT, DELETE or TRUNCATE on app.entry_ticket_offerings; it has no UPDATE on goods or karaoke_sales_configurations; no statement of a successful update inserts into or deletes from an Offering"
+      ],
+      "expected_db_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-017 the runtime role can read and update an Offering and nothing else: no INSERT, no DELETE, and the repository sends neither (SEC-DB-001, SEC-DB-003, TST-DB-006)",
+        "TC-API-ADM-ENT-SALES-003-017 app_api_runtime has SELECT and UPDATE and no INSERT, DELETE or TRUNCATE on app.entry_ticket_offerings; it has no UPDATE on goods or karaoke_sales_configurations; no statement of a successful update inserts into or deletes from an Offering"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-001-002",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-001", "API-QRY-002", "API-QRY-005"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-001"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 400],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-001-002 the list is sorted created_at DESC, public_ref DESC, filtered and paged without a gap or a repeat, and shows the counters (SPEC-110 §48.1, §48.3.11, API-QRY-002 / 005)",
+        "TC-API-ADM-ENT-SALES-001-002 (a) walking the pages with limit 3 gives every Offering of the database once in the order the database defines, including rows with the same created_at; each item is the ten-key item of its row",
+        "TC-API-ADM-ENT-SALES-001-002 (b) sale_control_state filters the list; a cursor of the filtered list is not good for the other filter; an item carries the counters of its row"
+      ],
+      "expected_db_postconditions": [
+        "TC-API-ADM-ENT-SALES-001-002 the list is sorted created_at DESC, public_ref DESC, filtered and paged without a gap or a repeat, and shows the counters (SPEC-110 §48.1, §48.3.11, API-QRY-002 / 005)",
+        "TC-API-ADM-ENT-SALES-001-002 (a) walking the pages with limit 3 gives every Offering of the database once in the order the database defines, including rows with the same created_at; each item is the ten-key item of its row",
+        "TC-API-ADM-ENT-SALES-001-002 (b) sale_control_state filters the list; a cursor of the filtered list is not good for the other filter; an item carries the counters of its row"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-002-002",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-002", "API-QRY-005"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-002"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 404],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-002-002 the detail is the row, in the wire formats (SPEC-110 §48.1, §10, §11)",
+        "TC-API-ADM-ENT-SALES-002-002 the detail equals what the database holds: unit_price.amount is a decimal text, the instants are milliseconds (updated_at truncated, not rounded), description and check-in are nullable, and the counters are the row's; an unknown reference is 404 RESOURCE_NOT_FOUND"
+      ],
+      "expected_db_postconditions": [
+        "TC-API-ADM-ENT-SALES-002-002 the detail is the row, in the wire formats (SPEC-110 §48.1, §10, §11)",
+        "TC-API-ADM-ENT-SALES-002-002 the detail equals what the database holds: unit_price.amount is a decimal text, the instants are milliseconds (updated_at truncated, not rounded), description and check-in are nullable, and the counters are the row's; an unknown reference is 404 RESOURCE_NOT_FOUND"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-009",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-ENT-SALES-003",
+        "OBS-AUD-012",
+        "OBS-AUD-005",
+        "TST-DB-007"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-009 a change updates the row, writes one COMMITTED Audit Event and one replay record in one transaction (SPEC-110 §48.1, SPEC-160 §35 / §37 UCR-160-008, OBS-AUD-005 / 006 / 007, TST-DB-007)",
+        "TC-API-ADM-ENT-SALES-003-009 (a) a change of the name and the capacity is 200 with the detail of the new row; the row, the Audit Event and the record agree: changed field names without values, sale_control_state before and after, the four counters, the Offering as target, the record naming it",
+        "TC-API-ADM-ENT-SALES-003-009 (b) every editable field can be changed at once, including a state change (before ENABLED, after SUSPENDED in the Audit Event) and the clearing of description and the check-in window with null; the changed field names are exactly the fields that changed (a currency sent with its current value is not one)",
+        "TC-API-ADM-ENT-SALES-003-009 (c) the counters are never changed by an update, whatever else changes"
+      ],
+      "expected_db_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-009 a change updates the row, writes one COMMITTED Audit Event and one replay record in one transaction (SPEC-110 §48.1, SPEC-160 §35 / §37 UCR-160-008, OBS-AUD-005 / 006 / 007, TST-DB-007)",
+        "TC-API-ADM-ENT-SALES-003-009 (a) a change of the name and the capacity is 200 with the detail of the new row; the row, the Audit Event and the record agree: changed field names without values, sale_control_state before and after, the four counters, the Offering as target, the record naming it",
+        "TC-API-ADM-ENT-SALES-003-009 (b) every editable field can be changed at once, including a state change (before ENABLED, after SUSPENDED in the Audit Event) and the clearing of description and the check-in window with null; the changed field names are exactly the fields that changed (a currency sent with its current value is not one)",
+        "TC-API-ADM-ENT-SALES-003-009 (c) the counters are never changed by an update, whatever else changes"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-010",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "BR-SAL-003"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 422],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-010 the period is judged on the locked row merged with the body (SPEC-110 §48.1, UCR-110-028, SPEC-030 BR-SAL-003, SPEC-100 §15.1 CHECK)",
+        "TC-API-ADM-ENT-SALES-003-010 (a) sales_starts_at alone at or after the current end, and sales_ends_at alone at or before the current start, are 422 and change nothing",
+        "TC-API-ADM-ENT-SALES-003-010 (b) checkin_opens_at alone at or after the current closing, and checkin_closes_at alone at or before the current opening, are 422 and change nothing",
+        "TC-API-ADM-ENT-SALES-003-010 (c) a value that fits the other end is 200: one millisecond inside the period; the check-in window may have one end null (the CHECK compares only when both are set), so a null on either side and a value on the other is 200",
+        "TC-API-ADM-ENT-SALES-003-010 (d) the order inside the transaction is period, then capacity, then currency: a request that breaks the period and the capacity is refused for the period (its Audit Event has no capacity counters), and a request that breaks the capacity and the currency is refused for the capacity (it has them)"
+      ],
+      "expected_db_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-010 the period is judged on the locked row merged with the body (SPEC-110 §48.1, UCR-110-028, SPEC-030 BR-SAL-003, SPEC-100 §15.1 CHECK)",
+        "TC-API-ADM-ENT-SALES-003-010 (a) sales_starts_at alone at or after the current end, and sales_ends_at alone at or before the current start, are 422 and change nothing",
+        "TC-API-ADM-ENT-SALES-003-010 (b) checkin_opens_at alone at or after the current closing, and checkin_closes_at alone at or before the current opening, are 422 and change nothing",
+        "TC-API-ADM-ENT-SALES-003-010 (c) a value that fits the other end is 200: one millisecond inside the period; the check-in window may have one end null (the CHECK compares only when both are set), so a null on either side and a value on the other is 200",
+        "TC-API-ADM-ENT-SALES-003-010 (d) the order inside the transaction is period, then capacity, then currency: a request that breaks the period and the capacity is refused for the period (its Audit Event has no capacity counters), and a request that breaks the capacity and the currency is refused for the capacity (it has them)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-011",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "DB-TIM-004"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 404, 409],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-011 expected_updated_at is compared with updated_at truncated to milliseconds, and an update always moves updated_at forward by at least a millisecond (SPEC-110 §48.1, UCR-110-028, DB-TIM-004)",
+        "TC-API-ADM-ENT-SALES-003-011 (a) the value of the detail is accepted (200) and the old value is then 409 STATE_CONFLICT: the row is unchanged by the 409, only the first record is left and a REJECTED Audit Event with reason STATE_CONFLICT is written",
+        "TC-API-ADM-ENT-SALES-003-011 (b) the comparison is an equality on the millisecond: a stored 03.456789 is matched by 03.456 and by nothing else (03.455, 03.457 and 04.456 are 409)",
+        "TC-API-ADM-ENT-SALES-003-011 (c) an update inside the same millisecond as the old updated_at still moves it forward: with updated_at in the future (2099-01-01T00:00:00.123456Z) the new value is exactly the old one truncated to the millisecond plus one millisecond (.124000), and the response shows .124",
+        "TC-API-ADM-ENT-SALES-003-011 (d) an update whose old updated_at is in the past takes the transaction time (never a value before the old one): the new updated_at is later than the old one and within a minute of the database clock",
+        "TC-API-ADM-ENT-SALES-003-011 (e) the order of the judgement: the record, then 404, then 409, then 422: a stale expected_updated_at with a capacity below the counters is 409 (not 422); an unknown Offering with a stale value is 404 and writes no Audit Event"
+      ],
+      "expected_db_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-011 expected_updated_at is compared with updated_at truncated to milliseconds, and an update always moves updated_at forward by at least a millisecond (SPEC-110 §48.1, UCR-110-028, DB-TIM-004)",
+        "TC-API-ADM-ENT-SALES-003-011 (a) the value of the detail is accepted (200) and the old value is then 409 STATE_CONFLICT: the row is unchanged by the 409, only the first record is left and a REJECTED Audit Event with reason STATE_CONFLICT is written",
+        "TC-API-ADM-ENT-SALES-003-011 (b) the comparison is an equality on the millisecond: a stored 03.456789 is matched by 03.456 and by nothing else (03.455, 03.457 and 04.456 are 409)",
+        "TC-API-ADM-ENT-SALES-003-011 (c) an update inside the same millisecond as the old updated_at still moves it forward: with updated_at in the future (2099-01-01T00:00:00.123456Z) the new value is exactly the old one truncated to the millisecond plus one millisecond (.124000), and the response shows .124",
+        "TC-API-ADM-ENT-SALES-003-011 (d) an update whose old updated_at is in the past takes the transaction time (never a value before the old one): the new updated_at is later than the old one and within a minute of the database clock",
+        "TC-API-ADM-ENT-SALES-003-011 (e) the order of the judgement: the record, then 404, then 409, then 422: a stale expected_updated_at with a capacity below the counters is 409 (not 422); an unknown Offering with a stale value is 404 and writes no Audit Event"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-013",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "OBS-AUD-012"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-013 a request that changes nothing is 200, updates nothing and is recorded as NOOP (SPEC-110 §48.1, UCR-110-028, SPEC-160 UCR-160-008 (2))",
+        "TC-API-ADM-ENT-SALES-003-013 sending the current values (also a name with spaces around the current name, and the current currency) is 200 with the unchanged detail; updated_at and the row do not change; one NOOP Audit Event with no changed field and the unchanged capacity as before and after is written, and the key is recorded"
+      ],
+      "expected_db_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-013 a request that changes nothing is 200, updates nothing and is recorded as NOOP (SPEC-110 §48.1, UCR-110-028, SPEC-160 UCR-160-008 (2))",
+        "TC-API-ADM-ENT-SALES-003-013 sending the current values (also a name with spaces around the current name, and the current currency) is 200 with the unchanged detail; updated_at and the row do not change; one NOOP Audit Event with no changed field and the unchanged capacity as before and after is written, and the key is recorded"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-014",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "API-IDM-004", "API-IDM-010"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 409],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-014 the same key replays the recorded outcome and shows the current Offering; another body under the same key is 409 (API-IDM-004 .. 007, SPEC-110 §18.1, §52, plan D-9)",
+        "TC-API-ADM-ENT-SALES-003-014 (a) the same key and body again is 200 with the CURRENT Offering (a name changed meanwhile by another request is shown); no row, no Audit Event and no record is added, and the decision is not made again",
+        "TC-API-ADM-ENT-SALES-003-014 (b) a replay is not judged again: a request that was a success and would now be 422 (the counters grew) is still the 200 of the record and writes no Audit Event",
+        "TC-API-ADM-ENT-SALES-003-014 (c) the same key with another body, another Offering or another field set is 409 IDEMPOTENCY_KEY_REUSED (details null) and changes nothing; the other Offering is untouched"
+      ],
+      "expected_db_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-014 the same key replays the recorded outcome and shows the current Offering; another body under the same key is 409 (API-IDM-004 .. 007, SPEC-110 §18.1, §52, plan D-9)",
+        "TC-API-ADM-ENT-SALES-003-014 (a) the same key and body again is 200 with the CURRENT Offering (a name changed meanwhile by another request is shown); no row, no Audit Event and no record is added, and the decision is not made again",
+        "TC-API-ADM-ENT-SALES-003-014 (b) a replay is not judged again: a request that was a success and would now be 422 (the counters grew) is still the 200 of the record and writes no Audit Event",
+        "TC-API-ADM-ENT-SALES-003-014 (c) the same key with another body, another Offering or another field set is 409 IDEMPOTENCY_KEY_REUSED (details null) and changes nothing; the other Offering is untouched"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-015",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-ENT-SALES-003",
+        "SEC-API-012",
+        "BR-SAL-010",
+        "BR-SAL-011"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [400],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-015 a value the API refuses changes nothing, whatever the database would do (SPEC-110 §48.1, BR-SAL-010 / 011, SEC-API-012)",
+        "TC-API-ADM-ENT-SALES-003-015 a name that is empty, 201 code points or has a control character, an amount of 100,000,000, a string amount, held_quantity and an empty body are 400 VALIDATION_FAILED: the row, the records and the Audit Events are as they were"
+      ],
+      "expected_db_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-015 a value the API refuses changes nothing, whatever the database would do (SPEC-110 §48.1, BR-SAL-010 / 011, SEC-API-012)",
+        "TC-API-ADM-ENT-SALES-003-015 a name that is empty, 201 code points or has a control character, an amount of 100,000,000, a string amount, held_quantity and an empty body are 400 VALIDATION_FAILED: the row, the records and the Audit Events are as they were"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-022",
+      "level": "Concurrency",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "DB-TIM-004", "TST-CON-001"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": "barrier on the Offering row lock held by a setup session; waits are PostgreSQL's own (untilBlocked); no random seed",
+      "fault_points": ["row_lock_held"],
+      "expected_http": [200, 409],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-022 a purchase that waited for the lock cannot take updated_at back to the value an administrator read, so that a stale expected_updated_at is 409 (the lost update, plan v1.3 (b), DB-TIM-004, SPEC-110 §47.1)",
+        "TC-API-ADM-ENT-SALES-003-022 the purchase starts and waits for the Offering lock; the holder sets updated_at to the purchase transaction's own millisecond (what the administrator A read) and commits; the purchase then writes: the millisecond notation moves forward, A's PATCH with the value A read is 409 STATE_CONFLICT, and the purchase's counter change is not overwritten by a PATCH that thinks nothing changed"
+      ],
+      "expected_db_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-022 a purchase that waited for the lock cannot take updated_at back to the value an administrator read, so that a stale expected_updated_at is 409 (the lost update, plan v1.3 (b), DB-TIM-004, SPEC-110 §47.1)",
+        "TC-API-ADM-ENT-SALES-003-022 the purchase starts and waits for the Offering lock; the holder sets updated_at to the purchase transaction's own millisecond (what the administrator A read) and commits; the purchase then writes: the millisecond notation moves forward, A's PATCH with the value A read is 409 STATE_CONFLICT, and the purchase's counter change is not overwritten by a PATCH that thinks nothing changed"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-023",
+      "level": "Concurrency",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "BR-SAL-009", "DB-SEED-002", "TST-CON-001"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the advisory lock of PR-L2-6 (plan v1.6)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": "barrier on the initial data seed advisory lock held by a setup session; waits are PostgreSQL's own (untilBlocked, pg_locks); no random seed",
+      "fault_points": ["seed_advisory_lock_held"],
+      "expected_http": [422],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-023 .. 025 a currency change is serialized with the initial data seed by the seed's advisory lock (SPEC-110 §48.1 Currency, Acceptance 72, SPEC-100 DB-SEED-002, BR-SAL-009, TST-CON-001)",
+        "TC-API-ADM-ENT-SALES-003-023 a PATCH to USD started while the seed holds its lock with an uncommitted JPY Goods waits for that advisory lock, and after the seed commits it sees the Goods: 422 DOMAIN_RULE_VIOLATION, the currency stays JPY, one REJECTED Audit Event, no replay record"
+      ],
+      "expected_db_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-023 .. 025 a currency change is serialized with the initial data seed by the seed's advisory lock (SPEC-110 §48.1 Currency, Acceptance 72, SPEC-100 DB-SEED-002, BR-SAL-009, TST-CON-001)",
+        "TC-API-ADM-ENT-SALES-003-023 a PATCH to USD started while the seed holds its lock with an uncommitted JPY Goods waits for that advisory lock, and after the seed commits it sees the Goods: 422 DOMAIN_RULE_VIOLATION, the currency stays JPY, one REJECTED Audit Event, no replay record"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-024",
+      "level": "Concurrency",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "DB-SEED-002", "TST-CON-001"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the advisory lock of PR-L2-6 (plan v1.6)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": "barrier on the initial data seed advisory lock held by a setup session; waits are PostgreSQL's own (untilBlocked, pg_locks); no random seed",
+      "fault_points": ["seed_advisory_lock_held"],
+      "expected_http": [422],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-023 .. 025 a currency change is serialized with the initial data seed by the seed's advisory lock (SPEC-110 §48.1 Currency, Acceptance 72, SPEC-100 DB-SEED-002, BR-SAL-009, TST-CON-001)",
+        "TC-API-ADM-ENT-SALES-003-024 while that PATCH waits for the advisory lock it holds no lock on the Offering row (the advisory lock comes before FOR UPDATE): another session takes the row FOR UPDATE NOWAIT"
+      ],
+      "expected_db_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-023 .. 025 a currency change is serialized with the initial data seed by the seed's advisory lock (SPEC-110 §48.1 Currency, Acceptance 72, SPEC-100 DB-SEED-002, BR-SAL-009, TST-CON-001)",
+        "TC-API-ADM-ENT-SALES-003-024 while that PATCH waits for the advisory lock it holds no lock on the Offering row (the advisory lock comes before FOR UPDATE): another session takes the row FOR UPDATE NOWAIT"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-025",
+      "level": "Concurrency",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "BR-SAL-009", "TST-CON-001"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the advisory lock of PR-L2-6 (plan v1.6)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": "barrier on the initial data seed advisory lock held by a setup session; waits are PostgreSQL's own (untilBlocked, pg_locks); no random seed",
+      "fault_points": ["seed_advisory_lock_held"],
+      "expected_http": [200],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-023 .. 025 a currency change is serialized with the initial data seed by the seed's advisory lock (SPEC-110 §48.1 Currency, Acceptance 72, SPEC-100 DB-SEED-002, BR-SAL-009, TST-CON-001)",
+        "TC-API-ADM-ENT-SALES-003-025 a PATCH without currency takes no advisory lock: while another session holds the seed lock, a sales_capacity change is 200, sends no advisory lock statement and leaves the lock with its holder"
+      ],
+      "expected_db_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-023 .. 025 a currency change is serialized with the initial data seed by the seed's advisory lock (SPEC-110 §48.1 Currency, Acceptance 72, SPEC-100 DB-SEED-002, BR-SAL-009, TST-CON-001)",
+        "TC-API-ADM-ENT-SALES-003-025 a PATCH without currency takes no advisory lock: while another session holds the seed lock, a sales_capacity change is 200, sends no advisory lock statement and leaves the lock with its holder"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-026",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "API-IDM-004", "DEV-API-003"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the pre-commit check of the response of PR-L2-6 (plan v1.9); expectations revised by the user's decision J-10 (plan v1.13), a reading of SPEC-110 §10, not a match to the implementation",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 409],
+      "expected_domain_postconditions": [
+        "a change that leaves the sales start and end in one millisecond is 200 with the same text at both ends; the same key and body replays it; the same key with another body is 409 IDEMPOTENCY_KEY_REUSED"
+      ],
+      "expected_db_postconditions": [
+        "the microseconds are stored; 1 replay record and 1 COMMITTED Audit Event (changed fields sales_starts_at); the replay and the 409 change no row, record or Audit Event"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-027",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "API-IDM-004", "OBS-AUD-012"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the pre-commit check of the response of PR-L2-6 (plan v1.9); expectations revised by the user's decision J-10 (plan v1.13), a reading of SPEC-110 §10, not a match to the implementation",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200],
+      "expected_domain_postconditions": [
+        "on a row whose sales start and end are in one millisecond, a NOOP and a change of sales_capacity are 200 with the same text at both ends"
+      ],
+      "expected_db_postconditions": [
+        "the NOOP changes no column (updated_at included); the change sets sales_capacity 8 and advances updated_at, the period keeps its microseconds; 2 replay records, 2 Audit Events (NOOP, then COMMITTED with changed fields sales_capacity)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-028",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": ["DEV-API-003", "API-ADM-ENT-SALES-003"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Recording Entry Offering store (tests/harness/api/entry-sales-rig.ts); synthetic values; no database, clock or network; written before the implementation (plan v1.9); expectations revised by the user's decision J-10 (plan v1.13), a reading of SPEC-110 §10, not a match to the implementation",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [],
+      "expected_domain_postconditions": [
+        "the service hands the store a respondable function that agrees with entryOfferingDetailSchema: equal (same millisecond) instants are accepted, reversed are refused; counters above the capacity and microsecond instants are refused"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-029",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": ["API-IDM-004", "API-ADM-ENT-SALES-003", "DB-IDM-002"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the pre-commit check of the response of PR-L2-6 (plan v1.9)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [],
+      "expected_domain_postconditions": [
+        "a false respondable rejects with an Error without SQLSTATE on the updated and the NOOP path (ROLLBACK, no COMMIT); a replay does not call it; it receives the row read back and a true answer gives updated"
+      ],
+      "expected_db_postconditions": [
+        "after a refusal: 0 replay records, 0 Audit Events, the Offering unchanged"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-030",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "API-IDM-004", "DEV-API-003"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the detail schema compares the check-in window in PR-L2-6 (plan v1.10); expectations revised by the user's decision J-10 (plan v1.13), a reading of SPEC-110 §10, not a match to the implementation",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 409],
+      "expected_domain_postconditions": [
+        "a change that leaves checkin_opens_at and checkin_closes_at in one millisecond is 200 with the same text at both ends; the same key and body replays it; the same key with another body is 409 IDEMPOTENCY_KEY_REUSED"
+      ],
+      "expected_db_postconditions": [
+        "the microseconds are stored; 1 replay record and 1 COMMITTED Audit Event (changed fields checkin_opens_at); the replay and the 409 change no row, record or Audit Event"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-031",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "API-IDM-004", "DEV-API-003", "OBS-AUD-012"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the detail schema compares the check-in window in PR-L2-6 (plan v1.10); expectations revised by the user's decision J-10 (plan v1.13), a reading of SPEC-110 §10, not a match to the implementation",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200],
+      "expected_domain_postconditions": [
+        "on a row whose check-in opening and closing are in one millisecond, a NOOP and a change of sales_capacity are 200 with the same text at both ends"
+      ],
+      "expected_db_postconditions": [
+        "the NOOP changes no column (updated_at included); the change sets sales_capacity 8 and advances updated_at, the window keeps its microseconds; 2 replay records, 2 Audit Events (NOOP, then COMMITTED with changed fields sales_capacity)"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-032",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "DEV-API-003"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Recording Entry Offering store (tests/harness/api/entry-sales-rig.ts); synthetic values; no database, clock or network; written before the detail schema compares the check-in window in PR-L2-6 (plan v1.10); expectations revised by the user's decision J-10 (plan v1.13), a reading of SPEC-110 §10, not a match to the implementation",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [],
+      "expected_domain_postconditions": [
+        "the respondable and entryOfferingDetailSchema both accept a check-in opening equal to (same millisecond) the closing, a 1 ms window and a null on either or both ends, and both refuse an opening after the closing"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-001-003",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-ENT-SALES-001",
+        "API-QRY-005",
+        "DEV-API-003",
+        "SPEC-110-10",
+        "SPEC-110-21"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-001"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); synthetic rows with out-of-range instants written by the administrator connection (tests/db/l2-6-entry-sales-out-of-range.test.ts, tests/harness/db/entry-sales-fixtures.ts); the Offering repository and routes run as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp); written before the repository uses the range-guarded helpers in PR-L2-6 (plan v1.11)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 500],
+      "expected_domain_postconditions": [
+        "a page holding a BC sales_starts_at or an infinity sales_ends_at is 500 INTERNAL_ERROR (details null, the row is not left out); BC checkin_opens_at and year-10000 updated_at are not in an item, so 200; with created_at in range, BC and -infinity, limit 3 is 200 newest first and a page that ends at the BC row with more rows is 500"
+      ],
+      "expected_db_postconditions": [
+        "no row changes; 0 replay records, 0 Audit Events"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-001-004",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-001", "DEV-API-003", "SPEC-110-10"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-001"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); synthetic rows with instants inside one millisecond written by the administrator connection (tests/db/l2-6-entry-sales-same-millisecond.test.ts, tests/harness/db/entry-sales-fixtures.ts); the Offering repository and routes run as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp); written before the response schemas compare with <= (user decision J-10, plan v1.13)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200],
+      "expected_domain_postconditions": [
+        "with rows whose sales period, check-in window or both are inside one millisecond, the list with limit 100 and both pages of limit 2 are 200, newest first, ten keys each; the two ends of such a sales period are the same text"
+      ],
+      "expected_db_postconditions": ["no row changes; 0 replay records, 0 Audit Events"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-002-003",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-002", "DEV-API-003", "SPEC-110-10", "SPEC-110-21"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-002"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); synthetic rows with out-of-range instants written by the administrator connection (tests/db/l2-6-entry-sales-out-of-range.test.ts, tests/harness/db/entry-sales-fixtures.ts); the Offering repository and routes run as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp); written before the repository uses the range-guarded helpers in PR-L2-6 (plan v1.11)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 500],
+      "expected_domain_postconditions": [
+        "a detail whose sales, check-in or updated_at instant is BC, year 10000 or later or +-infinity is 500 INTERNAL_ERROR; only created_at BC is 200; 0001-01-01 00:00:00 and 9999-12-31 23:59:59.999999 UTC are 200"
+      ],
+      "expected_db_postconditions": [
+        "no row changes; 0 replay records, 0 Audit Events"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-002-004",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-002", "DEV-API-003", "SPEC-110-10"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-002"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); synthetic rows with instants inside one millisecond written by the administrator connection (tests/db/l2-6-entry-sales-same-millisecond.test.ts, tests/harness/db/entry-sales-fixtures.ts); the Offering repository and routes run as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp); written before the response schemas compare with <= (user decision J-10, plan v1.13)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200],
+      "expected_domain_postconditions": [
+        "the detail of a sales period, a check-in window or both inside one millisecond is 200 with the same text at both ends; ends one microsecond apart in different milliseconds are two different texts"
+      ],
+      "expected_db_postconditions": ["no row changes; 0 replay records, 0 Audit Events"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-033",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-ENT-SALES-003",
+        "API-IDM-004",
+        "BR-SAL-003",
+        "DEV-API-003",
+        "OBS-AUD-012",
+        "SPEC-110-10"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); synthetic rows with out-of-range instants written by the administrator connection (tests/db/l2-6-entry-sales-out-of-range.test.ts, tests/harness/db/entry-sales-fixtures.ts); the Offering repository and routes run as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp); written before the repository uses the range-guarded helpers in PR-L2-6 (plan v1.11)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [500, 200, 409],
+      "expected_domain_postconditions": [
+        "a change, a NOOP and a replay that would answer with an instant outside years 0001-9999 are 500 INTERNAL_ERROR (not 422 although a text comparison would differ); the same key with another body is 200, not 409 IDEMPOTENCY_KEY_REUSED; a stale expected_updated_at stays 409 STATE_CONFLICT",
+        "a period whose two ends are out of range on the same side and are in order on the row (-infinity to BC, BC to a later BC, year 10000 to infinity) holds, so the change is 500, not 422, with no REJECTED Audit Event"
+      ],
+      "expected_db_postconditions": [
+        "after each 500: every column unchanged, 0 replay records and 0 Audit Events (the replay case keeps its 1 and 1); after the 409: 1 REJECTED Audit Event"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-034",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "BR-SAL-003", "OBS-AUD-012", "SPEC-110-10"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); synthetic rows with out-of-range instants written by the administrator connection (tests/db/l2-6-entry-sales-out-of-range.test.ts, tests/harness/db/entry-sales-fixtures.ts); the Offering repository and routes run as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp); written before the repository uses the range-guarded helpers in PR-L2-6 (plan v1.11)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [422, 200],
+      "expected_domain_postconditions": [
+        "the period is judged on the instant order: -infinity to BC and a start in year 10000 with a new value in range are 422 DOMAIN_RULE_VIOLATION (details null); a body that overwrites the out-of-range instant is 200"
+      ],
+      "expected_db_postconditions": [
+        "after a 422: the row unchanged, 0 replay records, 1 REJECTED Audit Event that records none of the section 35 counters (sales_capacity_before / after, held_quantity, committed_quantity); after a repair: the column holds the sent instant (AD 44 is a change from 44 BC), 1 record and 1 COMMITTED Audit Event"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-035",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "SPEC-110-10",
+        "API-ADM-ENT-SALES-001",
+        "API-ADM-ENT-SALES-002",
+        "API-ADM-ENT-SALES-003"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-ENT-SALES-001",
+        "API-ADM-ENT-SALES-002",
+        "API-ADM-ENT-SALES-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Reads the source of packages/db/src/transactions/entry-offerings-admin.ts; no database, clock or network; written before the repository uses the range-guarded helpers in PR-L2-6 (plan v1.11)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "the Offering repository has no to_char of its own and imports timestampWireSql and timestampMicrosecondSql from ../updated-at.ts"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-BR-SAL-002-001",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["BR-SAL-002", "INV-010-09"],
+      "system_invariant_ids": ["INV-010-09"],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200],
+      "expected_domain_postconditions": [
+        "TC-BR-SAL-002-001 an Order Item keeps the name and the price it was made with, whatever the Offering becomes (SPEC-030 BR-SAL-001 / 002, INV-010-09, SPEC-110 §48.1 Effect)",
+        "TC-BR-SAL-002-001 after a purchase, changing the name and the unit_amount is 200 and leaves item_name_snapshot, unit_amount, line_total_amount, the Order total and its currency as they were; a purchase after the change uses the new name and price"
+      ],
+      "expected_db_postconditions": [
+        "TC-BR-SAL-002-001 an Order Item keeps the name and the price it was made with, whatever the Offering becomes (SPEC-030 BR-SAL-001 / 002, INV-010-09, SPEC-110 §48.1 Effect)",
+        "TC-BR-SAL-002-001 after a purchase, changing the name and the unit_amount is 200 and leaves item_name_snapshot, unit_amount, line_total_amount, the Order total and its currency as they were; a purchase after the change uses the new name and price"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-BR-SAL-004-001",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["BR-SAL-004", "INV-010-01"],
+      "system_invariant_ids": ["INV-010-01"],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200],
+      "expected_domain_postconditions": [
+        "TC-BR-SAL-004-001 SUSPENDED stops new purchases only: the Orders, the Allocations and the counters are untouched (SPEC-030 BR-SAL-004, INV-010-01)",
+        "TC-BR-SAL-004-001 after a purchase, SUSPENDED is 200 and the HELD Allocation, the Order and held_quantity are as they were; a new purchase is rejected and creates nothing; ENABLED again lets a purchase through"
+      ],
+      "expected_db_postconditions": [
+        "TC-BR-SAL-004-001 SUSPENDED stops new purchases only: the Orders, the Allocations and the counters are untouched (SPEC-030 BR-SAL-004, INV-010-01)",
+        "TC-BR-SAL-004-001 after a purchase, SUSPENDED is 200 and the HELD Allocation, the Order and held_quantity are as they were; a new purchase is rejected and creates nothing; ENABLED again lets a purchase through"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-BR-SAL-008-003",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["BR-SAL-008", "INV-010-01", "OBS-AUD-012"],
+      "system_invariant_ids": ["INV-010-01"],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 422],
+      "expected_domain_postconditions": [
+        "TC-BR-SAL-008-003 the capacity is never set below held + committed, judged on the counters read after the lock (SPEC-030 BR-SAL-008, SPEC-110 §48.1, OBS-AUD-012)",
+        "TC-BR-SAL-008-003 (a) with held 3 and committed 2 a capacity of 5 is 200 and a capacity of 4 is 422 DOMAIN_RULE_VIOLATION (details null, no data)",
+        "TC-BR-SAL-008-003 (b) the 422 changes nothing, not even another field of the same request or updated_at; it leaves no replay record and no COMMITTED Audit Event, and writes one REJECTED Audit Event with the four counters (the capacity after is the one asked for) and no value",
+        "TC-BR-SAL-008-003 (c) the check is on the counters of the moment: held 5 + committed 2 = 7 refuses a capacity of 6 and accepts 7, and a request without a capacity is not judged by the capacity rule"
+      ],
+      "expected_db_postconditions": [
+        "TC-BR-SAL-008-003 the capacity is never set below held + committed, judged on the counters read after the lock (SPEC-030 BR-SAL-008, SPEC-110 §48.1, OBS-AUD-012)",
+        "TC-BR-SAL-008-003 (a) with held 3 and committed 2 a capacity of 5 is 200 and a capacity of 4 is 422 DOMAIN_RULE_VIOLATION (details null, no data)",
+        "TC-BR-SAL-008-003 (b) the 422 changes nothing, not even another field of the same request or updated_at; it leaves no replay record and no COMMITTED Audit Event, and writes one REJECTED Audit Event with the four counters (the capacity after is the one asked for) and no value",
+        "TC-BR-SAL-008-003 (c) the check is on the counters of the moment: held 5 + committed 2 = 7 refuses a capacity of 6 and accepts 7, and a request without a capacity is not judged by the capacity rule"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-BR-SAL-009-002",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["BR-SAL-009"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 422],
+      "expected_domain_postconditions": [
+        "TC-BR-SAL-009-002 the currency of a change is compared with the other sales settings of the Event (SPEC-030 BR-SAL-009, UCR-030-002, SPEC-110 §48.1 Currency, Acceptance 55)",
+        "TC-BR-SAL-009-002 (a) the others are all JPY (an Offering, a Karaoke Sales Configuration and a Goods): USD is 422 and the row is unchanged with one REJECTED Audit Event, JPY (the same value) is 200",
+        "TC-BR-SAL-009-002 (b) a mixed state (JPY and USD among the others): either present currency is accepted, a third is 422",
+        "TC-BR-SAL-009-002 (c) the currency is compared whenever the body has one, also when it equals the row's current value (G-6): an Offering that is USD among JPY settings cannot be saved with currency USD, and the same request without currency is 200",
+        "TC-BR-SAL-009-002 (d) with no other sales setting any currency is accepted; the sales settings of another Event are not compared"
+      ],
+      "expected_db_postconditions": [
+        "TC-BR-SAL-009-002 the currency of a change is compared with the other sales settings of the Event (SPEC-030 BR-SAL-009, UCR-030-002, SPEC-110 §48.1 Currency, Acceptance 55)",
+        "TC-BR-SAL-009-002 (a) the others are all JPY (an Offering, a Karaoke Sales Configuration and a Goods): USD is 422 and the row is unchanged with one REJECTED Audit Event, JPY (the same value) is 200",
+        "TC-BR-SAL-009-002 (b) a mixed state (JPY and USD among the others): either present currency is accepted, a third is 422",
+        "TC-BR-SAL-009-002 (c) the currency is compared whenever the body has one, also when it equals the row's current value (G-6): an Offering that is USD among JPY settings cannot be saved with currency USD, and the same request without currency is 200",
+        "TC-BR-SAL-009-002 (d) with no other sales setting any currency is accepted; the sales settings of another Event are not compared"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-IDM-008-001",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["TST-IDM-008", "API-IDM-010"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200],
+      "expected_domain_postconditions": [
+        "TC-IDM-008-001 a request repeated after its record is gone is not a second business effect (SPEC-170 TST-IDM-008, API-IDM-010)",
+        "TC-IDM-008-001 with the record deleted by the setup identity (as expiry would), the same request under another key finds the values already in place: 200, NOOP, updated_at unchanged, the capacity as it was; it is never 409 IDEMPOTENCY_KEY_REUSED"
+      ],
+      "expected_db_postconditions": [
+        "TC-IDM-008-001 a request repeated after its record is gone is not a second business effect (SPEC-170 TST-IDM-008, API-IDM-010)",
+        "TC-IDM-008-001 with the record deleted by the setup identity (as expiry would), the same request under another key finds the values already in place: 200, NOOP, updated_at unchanged, the capacity as it was; it is never 409 IDEMPOTENCY_KEY_REUSED"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-OBS-AUD-012-005",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["OBS-AUD-012", "OBS-AUD-007"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 400, 403, 404, 409],
+      "expected_domain_postconditions": [
+        "TC-OBS-AUD-012-005 the authenticated refusals are audited and the others are not, end to end (SPEC-160 §34, §37 UCR-160-008, OBS-AUD-012)",
+        "TC-OBS-AUD-012-005 (a) a Staff-only Principal is 403 and one CAPABILITY_DENIED event is written (actor type STAFF, no effective role, no target); the Offering is untouched and no record is left",
+        "TC-OBS-AUD-012-005 (b) a 400, a 404, a 409 IDEMPOTENCY_KEY_REUSED and a replay write no Audit Event"
+      ],
+      "expected_db_postconditions": [
+        "TC-OBS-AUD-012-005 the authenticated refusals are audited and the others are not, end to end (SPEC-160 §34, §37 UCR-160-008, OBS-AUD-012)",
+        "TC-OBS-AUD-012-005 (a) a Staff-only Principal is 403 and one CAPABILITY_DENIED event is written (actor type STAFF, no effective role, no target); the Offering is untouched and no record is left",
+        "TC-OBS-AUD-012-005 (b) a 400, a 404, a 409 IDEMPOTENCY_KEY_REUSED and a replay write no Audit Event"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-018",
+      "level": "Concurrency",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "TST-CON-001", "DB-IDM-002"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": "barrier on the Offering row lock held by a setup session; waits are PostgreSQL's own (untilBlocked); no random seed",
+      "fault_points": ["row_lock_held"],
+      "expected_http": [200, 409],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-018 two administrators changing one Offering are serialized by its row lock (SPEC-110 §48.1, UCR-110-028, plan G-7 / D-8)",
+        "TC-API-ADM-ENT-SALES-003-018 (a) with the same expected_updated_at exactly one is 200 and the other 409 STATE_CONFLICT (not a 500, not both 200); the row is the winner's, one COMMITTED and one REJECTED Audit Event, one record",
+        "TC-API-ADM-ENT-SALES-003-018 (b) without expected_updated_at both are 200 and the later one wins (G-7); the final name is the second committed one, two COMMITTED Audit Events, two records, and updated_at moved forward twice"
+      ],
+      "expected_db_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-018 two administrators changing one Offering are serialized by its row lock (SPEC-110 §48.1, UCR-110-028, plan G-7 / D-8)",
+        "TC-API-ADM-ENT-SALES-003-018 (a) with the same expected_updated_at exactly one is 200 and the other 409 STATE_CONFLICT (not a 500, not both 200); the row is the winner's, one COMMITTED and one REJECTED Audit Event, one record",
+        "TC-API-ADM-ENT-SALES-003-018 (b) without expected_updated_at both are 200 and the later one wins (G-7); the final name is the second committed one, two COMMITTED Audit Events, two records, and updated_at moved forward twice"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-019",
+      "level": "Concurrency",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "DB-IDM-002", "TST-IDM-008"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": "barrier on the Offering row lock held by a setup session; waits are PostgreSQL's own (untilBlocked); no random seed",
+      "fault_points": ["role_claim_insert_barrier"],
+      "expected_http": [200],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-019 two requests with the same key and body at the same moment make one change (DB-IDM-002, TST-IDM-007, SPEC-110 §18.1)",
+        "TC-API-ADM-ENT-SALES-003-019 both are held at the record INSERT by a barrier, then released together: both are 200 with the same Offering, one replay record, one COMMITTED Audit Event (the loser replays and writes none), and the row changed once"
+      ],
+      "expected_db_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-019 two requests with the same key and body at the same moment make one change (DB-IDM-002, TST-IDM-007, SPEC-110 §18.1)",
+        "TC-API-ADM-ENT-SALES-003-019 both are held at the record INSERT by a barrier, then released together: both are 200 with the same Offering, one replay record, one COMMITTED Audit Event (the loser replays and writes none), and the row changed once"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-BR-SAL-008-002",
+      "level": "Concurrency",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "BR-SAL-008",
+        "INV-010-01",
+        "DB-ENT-002",
+        "TST-CON-001"
+      ],
+      "system_invariant_ids": ["INV-010-01"],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": "barrier on the Offering row lock held by a setup session; waits are PostgreSQL's own (untilBlocked); no random seed",
+      "fault_points": ["row_lock_held"],
+      "expected_http": [200, 422],
+      "expected_domain_postconditions": [
+        "TC-BR-SAL-008-002 purchases and a capacity lowered at the same moment never leave more sold than the capacity (SPEC-030 BR-SAL-008, SPEC-110 §48.1, INV-010-01, DB-ENT-002, TST-CON-001..003)",
+        "TC-BR-SAL-008-002 capacity 10 and 8 purchases of one ticket meet a PATCH to 5, all waiting on the Offering lock together: either the PATCH is 200 and exactly 5 purchases are created and 3 are SOLD_OUT (the capacity ends at 5 with held 5), or the PATCH is 422 and all 8 are created (the capacity stays 10 with held 8); held + committed never exceeds the capacity, the counters equal the Allocations and the Orders, nothing is 500 / 503 / unavailable, and no deadlock occurs"
+      ],
+      "expected_db_postconditions": [
+        "TC-BR-SAL-008-002 purchases and a capacity lowered at the same moment never leave more sold than the capacity (SPEC-030 BR-SAL-008, SPEC-110 §48.1, INV-010-01, DB-ENT-002, TST-CON-001..003)",
+        "TC-BR-SAL-008-002 capacity 10 and 8 purchases of one ticket meet a PATCH to 5, all waiting on the Offering lock together: either the PATCH is 200 and exactly 5 purchases are created and 3 are SOLD_OUT (the capacity ends at 5 with held 5), or the PATCH is 422 and all 8 are created (the capacity stays 10 with held 8); held + committed never exceeds the capacity, the counters equal the Allocations and the Orders, nothing is 500 / 503 / unavailable, and no deadlock occurs"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": ["db.transaction.retry_scheduled"],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-BR-SAL-008-004",
+      "level": "Concurrency",
+      "suite": "db",
+      "upstream_rule_ids": ["BR-SAL-008", "DB-IDM-002", "TST-CON-001"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the implementation (PR-L2-6 C1)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": "barrier on the Offering row lock held by a setup session; waits are PostgreSQL's own (untilBlocked); no random seed",
+      "fault_points": ["row_lock_held"],
+      "expected_http": [200, 422],
+      "expected_domain_postconditions": [
+        "TC-BR-SAL-008-004 a cart purchase of two Offerings (A, B) and two PATCHes, one on each, waiting together never deadlock: the purchase takes the Offerings in id order and the PATCH only one row, so every request ends 200, 422 or created and the counters equal the Allocations"
+      ],
+      "expected_db_postconditions": [
+        "TC-BR-SAL-008-004 a cart purchase of two Offerings (A, B) and two PATCHes, one on each, waiting together never deadlock: the purchase takes the Offerings in id order and the PATCH only one row, so every request ends 200, 422 or created and the counters equal the Allocations"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": ["db.transaction.retry_scheduled"],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
       "test_case_id": "TC-SPEC-030-8-2-001",
       "level": "Unit",
       "suite": "unit",
@@ -54432,6 +56242,388 @@
       ],
       "expected_provider_postconditions": [],
       "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-036",
+      "level": "Reliability",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-ENT-SALES-003",
+        "API-IDM-004",
+        "OBS-AUD-007",
+        "TST-DB-008",
+        "TST-OBS-003",
+        "SPEC-160-36.1",
+        "SPEC-160-42",
+        "OBS-ALT-035"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; the faults of tests/harness/db/entry-sales-audit-faults.ts; written before the fix (PR-L2-6, plan v1.12)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.AUDIT.INSERT_FAILURE", "FP.DB.INSIDE_STATEMENT"],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-036 the repository reports audit_write_failed only when the Audit Event insert is what ended the update's transaction (SPEC-160 §36.1 / §42, OBS-AUD-007, OBS-ALT-035, TST-DB-008, TST-OBS-003, API-IDM-004)",
+        "TC-API-ADM-ENT-SALES-003-036 (a) with INSERT on app.audit_events revoked a change and a request that changes nothing both report audit_write_failed (unexpected) and write nothing; the same key succeeds once the privilege is back",
+        "TC-API-ADM-ENT-SALES-003-036 (b) an Audit insert that fails with 40001 on every attempt reports audit_write_failed (temporary) once the retries are spent, and nothing is written",
+        "TC-API-ADM-ENT-SALES-003-036 (c) an Audit insert that fails with 40001 once and succeeds on the retry is updated with one COMMITTED Audit Event and one record: not an Audit persistence failure",
+        "TC-API-ADM-ENT-SALES-003-036 (d) an Audit insert that fails without an SQLSTATE (the connection, wrapped as unavailable with the insert's error as cause) is audit_write_failed (temporary), for a change and for a request that changes nothing; nothing is written",
+        "TC-API-ADM-ENT-SALES-003-036 (e) when the retry after a failed Audit insert fails before its callback (the connection), the answer is unavailable, not audit_write_failed: only the last failure counts",
+        "TC-API-ADM-ENT-SALES-003-036 (f) a write after the Audit Event that fails (the replay record's UPDATE, P0001) throws as before and is not audit_write_failed; nothing is written"
+      ],
+      "expected_db_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-036 the repository reports audit_write_failed only when the Audit Event insert is what ended the update's transaction (SPEC-160 §36.1 / §42, OBS-AUD-007, OBS-ALT-035, TST-DB-008, TST-OBS-003, API-IDM-004)",
+        "TC-API-ADM-ENT-SALES-003-036 (a) with INSERT on app.audit_events revoked a change and a request that changes nothing both report audit_write_failed (unexpected) and write nothing; the same key succeeds once the privilege is back",
+        "TC-API-ADM-ENT-SALES-003-036 (b) an Audit insert that fails with 40001 on every attempt reports audit_write_failed (temporary) once the retries are spent, and nothing is written",
+        "TC-API-ADM-ENT-SALES-003-036 (c) an Audit insert that fails with 40001 once and succeeds on the retry is updated with one COMMITTED Audit Event and one record: not an Audit persistence failure",
+        "TC-API-ADM-ENT-SALES-003-036 (d) an Audit insert that fails without an SQLSTATE (the connection, wrapped as unavailable with the insert's error as cause) is audit_write_failed (temporary), for a change and for a request that changes nothing; nothing is written",
+        "TC-API-ADM-ENT-SALES-003-036 (e) when the retry after a failed Audit insert fails before its callback (the connection), the answer is unavailable, not audit_write_failed: only the last failure counts",
+        "TC-API-ADM-ENT-SALES-003-036 (f) a write after the Audit Event that fails (the replay record's UPDATE, P0001) throws as before and is not audit_write_failed; nothing is written"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-037",
+      "level": "Reliability",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-ENT-SALES-003",
+        "OBS-AUD-007",
+        "OBS-AUD-012",
+        "TST-OBS-003",
+        "SPEC-160-36.1",
+        "SPEC-160-42",
+        "OBS-ALT-035"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; the faults of tests/harness/db/entry-sales-audit-faults.ts; written before the fix (PR-L2-6, plan v1.12)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.AUDIT.INSERT_FAILURE", "FP.DB.INSIDE_STATEMENT"],
+      "expected_http": [500, 503, 200, 409],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-037 over HTTP an Audit Event that ends the update's transaction is logged and counted once, and the answer is unchanged (SPEC-160 §36.1 / §42, OBS-AUD-012, OBS-ALT-035, TST-OBS-003)",
+        "TC-API-ADM-ENT-SALES-003-037 (a) with INSERT on app.audit_events revoked a change and a request that changes nothing are 500 INTERNAL_ERROR (retryable false, details null); each logs observability.audit.write_failed once and counts unexpected_error once; nothing is written",
+        "TC-API-ADM-ENT-SALES-003-037 (b) an Audit insert that fails with 40001 on every attempt is 503 DATABASE_TEMPORARY_FAILURE, logged once and counted temporary_failure once",
+        "TC-API-ADM-ENT-SALES-003-037 (c) an Audit insert that fails without an SQLSTATE (the connection) is 503, logged once and counted temporary_failure once",
+        "TC-API-ADM-ENT-SALES-003-037 (d) an Audit insert that fails once and succeeds on the retry is 200 with no write_failed log and no count",
+        "TC-API-ADM-ENT-SALES-003-037 (e) another failure of the transaction (a CHECK violation, 500) and a 409 whose denial is written are neither logged as write_failed nor counted"
+      ],
+      "expected_db_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-037 over HTTP an Audit Event that ends the update's transaction is logged and counted once, and the answer is unchanged (SPEC-160 §36.1 / §42, OBS-AUD-012, OBS-ALT-035, TST-OBS-003)",
+        "TC-API-ADM-ENT-SALES-003-037 (a) with INSERT on app.audit_events revoked a change and a request that changes nothing are 500 INTERNAL_ERROR (retryable false, details null); each logs observability.audit.write_failed once and counts unexpected_error once; nothing is written",
+        "TC-API-ADM-ENT-SALES-003-037 (b) an Audit insert that fails with 40001 on every attempt is 503 DATABASE_TEMPORARY_FAILURE, logged once and counted temporary_failure once",
+        "TC-API-ADM-ENT-SALES-003-037 (c) an Audit insert that fails without an SQLSTATE (the connection) is 503, logged once and counted temporary_failure once",
+        "TC-API-ADM-ENT-SALES-003-037 (d) an Audit insert that fails once and succeeds on the retry is 200 with no write_failed log and no count",
+        "TC-API-ADM-ENT-SALES-003-037 (e) another failure of the transaction (a CHECK violation, 500) and a 409 whose denial is written are neither logged as write_failed nor counted"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "observability.audit.write_failed",
+        "r39x_audit_write_failures_total"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-038",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "API-ADM-ENT-SALES-003",
+        "OBS-AUD-012",
+        "SPEC-160-36.1",
+        "SPEC-160-42",
+        "OBS-ALT-035",
+        "OBS-MET-001"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with in-memory doubles from tests/harness/api/entry-sales-rig.ts (stub verifier, Principal source, recording Offering store, deterministic limiter clock); synthetic data only; the recording metrics double of tests/harness/api/audit-write-failure-metrics.ts; written before the fix (PR-L2-6, plan v1.12)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["SALES.AUDIT_WRITE_FAILED", "METRIC_THROWS"],
+      "expected_http": [503, 500],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-038 an update the store reports as audit_write_failed keeps the answer of the failure it replaces, and is logged and counted once (SPEC-160 §36.1 / §42, OBS-ALT-035, OBS-MET-001)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "observability.audit.write_failed",
+        "r39x_audit_write_failures_total"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-039",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "API-ADM-ENT-SALES-003",
+        "OBS-AUD-012",
+        "SPEC-160-36.3",
+        "SPEC-160-42",
+        "TST-OBS-005"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "createApp with in-memory doubles from tests/harness/api/entry-sales-rig.ts (stub verifier, Principal source, recording Offering store, deterministic limiter clock); synthetic data only; the recording metrics double of tests/harness/api/audit-write-failure-metrics.ts; written before the fix (PR-L2-6, plan v1.12)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "SALES.DENIAL_UNAVAILABLE",
+        "SALES.DENIAL_THROWS",
+        "FAILED_UNEXPECTED",
+        "METRIC_THROWS"
+      ],
+      "expected_http": [409, 422],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-039 a 409 / 422 denial Audit Event that cannot be written is counted once, and the answer and the one log are unchanged (SPEC-160 §36.3 / §42, OBS-AUD-012, TST-OBS-005)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "observability.audit.write_failed",
+        "r39x_audit_write_failures_total"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-040",
+      "level": "Security",
+      "suite": "security",
+      "upstream_rule_ids": [
+        "API-ADM-ENT-SALES-003",
+        "OBS-AUD-012",
+        "SPEC-160-36.3",
+        "SPEC-160-42",
+        "TST-OBS-005"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-ENT-SALES-001",
+        "API-ADM-ENT-SALES-002",
+        "API-ADM-ENT-SALES-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with in-memory doubles from tests/harness/api/entry-sales-rig.ts (stub verifier, Principal source, recording Offering store, deterministic limiter clock); synthetic data only; the recording metrics double of tests/harness/api/audit-write-failure-metrics.ts; written before the fix (PR-L2-6, plan v1.12)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "SALES.DENIAL_UNAVAILABLE",
+        "SALES.DENIAL_THROWS",
+        "FAILED_UNEXPECTED",
+        "METRIC_THROWS"
+      ],
+      "expected_http": [403],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-040 a Capability denial whose Audit Event cannot be written is counted once with the Operation that was refused, and the 403 and the one log are unchanged (SPEC-160 §36.3 / §42, OBS-AUD-012, TST-OBS-005)"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "observability.audit.write_failed",
+        "r39x_audit_write_failures_total"
+      ],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-041",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "API-IDM-004", "DEV-API-003", "SPEC-110-10"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); synthetic rows with instants inside one millisecond written by the administrator connection (tests/db/l2-6-entry-sales-same-millisecond.test.ts, tests/harness/db/entry-sales-fixtures.ts); the Offering repository and routes run as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp); written before the response schemas compare with <= (user decision J-10, plan v1.13)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 400],
+      "expected_domain_postconditions": [
+        "on a row whose sales period and check-in window are each inside one millisecond, a change of the name is 200, the replay and the detail answer the same data, and its updated_at is good as expected_updated_at; a body with equal ends is 400 VALIDATION_FAILED"
+      ],
+      "expected_db_postconditions": [
+        "the microseconds are unchanged and updated_at advances; 1 record and 1 Audit Event after the change and its replay, 2 and 2 after the second change; the 400 writes nothing"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-042",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "API-ADM-ENT-SALES-001",
+        "API-ADM-ENT-SALES-002",
+        "API-ADM-ENT-SALES-003",
+        "DEV-API-003",
+        "SPEC-110-10"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-ENT-SALES-001",
+        "API-ADM-ENT-SALES-002",
+        "API-ADM-ENT-SALES-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "Public values of @off-r39x/api-contract with the row builders of tests/harness/api/entry-sales-rig.ts; synthetic values; no database, clock or network; written before the response schemas compare with <= (user decision J-10, plan v1.13)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [],
+      "expected_domain_postconditions": [
+        "the list item and detail response schemas accept equal ends of a sales period, and the detail response schema accepts equal ends of a check-in window (and a null on either end or both); both refuse a reversal of 1 ms; the request schema refuses equal ends"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-043",
+      "level": "API",
+      "suite": "api",
+      "upstream_rule_ids": [
+        "API-ADM-ENT-SALES-001",
+        "API-ADM-ENT-SALES-002",
+        "API-ADM-ENT-SALES-003",
+        "DEV-API-003",
+        "SPEC-110-10"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [
+        "API-ADM-ENT-SALES-001",
+        "API-ADM-ENT-SALES-002",
+        "API-ADM-ENT-SALES-003"
+      ],
+      "db_constraint_names": [],
+      "preconditions": "createApp with in-memory doubles from tests/harness/api/entry-sales-rig.ts (stub verifier, Principal source, recording Offering store, deterministic limiter clock); synthetic data only; written before the response schemas compare with <= (user decision J-10, plan v1.13)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 500],
+      "expected_domain_postconditions": [
+        "the list, the detail and PATCH (updated, noop, replay) answer 200 for equal ends of a period or a window and 500 INTERNAL_ERROR with no data for a reversal of 1 ms; no denial Audit Event is asked for"
+      ],
+      "expected_db_postconditions": [],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-044",
+      "level": "Reliability",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-ENT-SALES-003",
+        "API-IDM-004",
+        "OBS-AUD-007",
+        "TST-DB-008",
+        "TST-OBS-003",
+        "SPEC-160-36.1",
+        "SPEC-160-42",
+        "OBS-ALT-035"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; the faults of tests/harness/db/entry-sales-audit-faults.ts; the delay triggers and the hanging connect of tests/harness/db/entry-sales-audit-faults.ts reach the 8 s transaction deadline of SPEC-150 §9 inside a chosen statement; written before the fix (PR-L2-6, plan v1.14)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [
+        "FP.AUDIT.INSERT_FAILURE",
+        "FP.DB.INSIDE_STATEMENT",
+        "FP.DB.BEFORE_TRANSACTION"
+      ],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-044 a transaction deadline reached while the Audit Event insert runs is audit_write_failed; a deadline anywhere else stays unavailable (SPEC-160 §36.1 / §42, SPEC-150 §9, OBS-AUD-007, OBS-ALT-035, TST-DB-008, TST-OBS-003, API-IDM-004)",
+        "TC-API-ADM-ENT-SALES-003-044 (a) (updated / noop) the deadline inside the Audit insert is audit_write_failed (temporary); nothing is written, and the change's key succeeds once the delays are gone",
+        "TC-API-ADM-ENT-SALES-003-044 (b) (updated / noop) the deadline after the Audit insert succeeded (in the replay record's UPDATE) is unavailable, not audit_write_failed; nothing is written",
+        "TC-API-ADM-ENT-SALES-003-044 (c) the deadline in the Offering's UPDATE, before the Audit insert, is unavailable; nothing is written",
+        "TC-API-ADM-ENT-SALES-003-044 (d) the deadline before the callback (a connection that never comes), for a request that changes nothing, is unavailable; nothing is written",
+        "TC-API-ADM-ENT-SALES-003-044 (e) when the Audit insert fails with 40001 and the retry reaches the deadline before its own insert (a connection that never comes), the answer is unavailable, not audit_write_failed; nothing is written"
+      ],
+      "expected_db_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-044 a transaction deadline reached while the Audit Event insert runs is audit_write_failed; a deadline anywhere else stays unavailable (SPEC-160 §36.1 / §42, SPEC-150 §9, OBS-AUD-007, OBS-ALT-035, TST-DB-008, TST-OBS-003, API-IDM-004)",
+        "TC-API-ADM-ENT-SALES-003-044 (a) (updated / noop) the deadline inside the Audit insert is audit_write_failed (temporary); nothing is written, and the change's key succeeds once the delays are gone",
+        "TC-API-ADM-ENT-SALES-003-044 (b) (updated / noop) the deadline after the Audit insert succeeded (in the replay record's UPDATE) is unavailable, not audit_write_failed; nothing is written",
+        "TC-API-ADM-ENT-SALES-003-044 (c) the deadline in the Offering's UPDATE, before the Audit insert, is unavailable; nothing is written",
+        "TC-API-ADM-ENT-SALES-003-044 (d) the deadline before the callback (a connection that never comes), for a request that changes nothing, is unavailable; nothing is written",
+        "TC-API-ADM-ENT-SALES-003-044 (e) when the Audit insert fails with 40001 and the retry reaches the deadline before its own insert (a connection that never comes), the answer is unavailable, not audit_write_failed; nothing is written"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-045",
+      "level": "Reliability",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-ENT-SALES-003",
+        "OBS-AUD-007",
+        "OBS-AUD-012",
+        "TST-OBS-003",
+        "SPEC-160-36.1",
+        "SPEC-160-42",
+        "OBS-ALT-035"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; the faults of tests/harness/db/entry-sales-audit-faults.ts; the delay triggers and the hanging connect of tests/harness/db/entry-sales-audit-faults.ts reach the 8 s transaction deadline of SPEC-150 §9 inside a chosen statement; written before the fix (PR-L2-6, plan v1.14)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.AUDIT.INSERT_FAILURE", "FP.DB.INSIDE_STATEMENT"],
+      "expected_http": [503],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-045 over HTTP a transaction deadline reached while the Audit Event insert runs is logged and counted once per request, and the answer is unchanged (SPEC-160 §36.1 / §42, OBS-AUD-012, OBS-ALT-035, TST-OBS-003)",
+        "TC-API-ADM-ENT-SALES-003-045 (a) (updated / noop) 503 DATABASE_TEMPORARY_FAILURE, observability.audit.write_failed logged once and temporary_failure counted once; nothing is written",
+        "TC-API-ADM-ENT-SALES-003-045 (b) the deadline after the Audit insert succeeded is the same 503 with no write_failed log and no count; nothing is written"
+      ],
+      "expected_db_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-045 over HTTP a transaction deadline reached while the Audit Event insert runs is logged and counted once per request, and the answer is unchanged (SPEC-160 §36.1 / §42, OBS-AUD-012, OBS-ALT-035, TST-OBS-003)",
+        "TC-API-ADM-ENT-SALES-003-045 (a) (updated / noop) 503 DATABASE_TEMPORARY_FAILURE, observability.audit.write_failed logged once and temporary_failure counted once; nothing is written",
+        "TC-API-ADM-ENT-SALES-003-045 (b) the deadline after the Audit insert succeeded is the same 503 with no write_failed log and no count; nothing is written"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [
+        "observability.audit.write_failed",
+        "r39x_audit_write_failures_total"
+      ],
       "sensitivity_class": "synthetic",
       "critical": true
     },
@@ -59599,6 +61791,307 @@
       "expected_observability": [],
       "sensitivity_class": "synthetic",
       "critical": false
+    },
+    {
+      "test_case_id": "TC-TST-SEED-003-034",
+      "level": "Unit",
+      "suite": "unit",
+      "upstream_rule_ids": [
+        "DB-SEED-003",
+        "BR-SAL-009",
+        "TST-SEED-003",
+        "TST-UNT-003",
+        "INF-SEED-005",
+        "UCR-030-002"
+      ],
+      "system_invariant_ids": [],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Unit, no database: parseInitialDataInput, salesCurrencyOf and matchesExistingSalesCurrency on synthetic inputs (tests/harness/db/initial-data.ts); written before the fix (PR-L2-6, plan v1.16)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "TC-TST-SEED-003-034 the sales settings of one input have one currency, and a currency matches the existing ones only when they are none or that one (DB-SEED-003, BR-SAL-009, UCR-030-002)",
+        "An input with JPY and USD in two Offerings, the Offerings and the Goods, the Offerings and the Karaoke Sales Configuration, two Goods, or (goods: null) the Offerings and the Karaoke Sales Configuration is rejected with INITIAL_DATA_INPUT_INVALID and only ok and errorCode; no currency or input value reaches the result",
+        "A complete input all in JPY or all in USD, and USD Offerings with goods: null and karaoke: null, are accepted with every currency unchanged",
+        "TC-TST-SEED-003-034 matchesExistingSalesCurrency is true with no existing currency or the same single one, and false with another one or a mixed state (whichever of the two is asked)",
+        "TC-TST-SEED-003-034 salesCurrencyOf returns the one currency of an accepted input"
+      ],
+      "expected_db_postconditions": ["No database is used"],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": false
+    },
+    {
+      "test_case_id": "TC-TST-SEED-003-035",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-SEED-003",
+        "BR-SAL-009",
+        "TST-SEED-003",
+        "TST-SEED-004",
+        "INF-SEED-004",
+        "INF-SEED-005",
+        "UCR-030-002"
+      ],
+      "system_invariant_ids": ["INV-010-09"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied; seedInitialData and the CLI run as app_migrator (tests/harness/db/initial-data.ts); synthetic values only (DB-SEED-006)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "TC-TST-SEED-003-035 the input has one currency across its sales settings, or the run is FAILED and leaves nothing (DB-SEED-003 (a), BR-SAL-009, TST-SEED-003 / 004, INF-SEED-004, UCR-030-002)",
+        "TC-TST-SEED-003-035 (1) on an empty database the complete input with only the Goods in USD is FAILED; no row of any target and no Audit Event remains",
+        "TC-TST-SEED-003-035 (2) the input of an EXISTING target is compared too: USD Offerings (EXISTING) with a JPY Goods to create, like the existing JPY, are FAILED; no Goods or Inventory is created",
+        "TC-TST-SEED-003-035 (3) (a) applies when every candidate is deferred too: Offerings in JPY and USD with goods: null and karaoke: null are FAILED, not NOOP",
+        "TC-TST-SEED-003-035 (4) with no candidate the input is not read: a mixed input is NOOP (TST-SEED-003 (5))"
+      ],
+      "expected_db_postconditions": [
+        "TC-TST-SEED-003-035 the input has one currency across its sales settings, or the run is FAILED and leaves nothing (DB-SEED-003 (a), BR-SAL-009, TST-SEED-003 / 004, INF-SEED-004, UCR-030-002)",
+        "TC-TST-SEED-003-035 (1) on an empty database the complete input with only the Goods in USD is FAILED; no row of any target and no Audit Event remains",
+        "TC-TST-SEED-003-035 (2) the input of an EXISTING target is compared too: USD Offerings (EXISTING) with a JPY Goods to create, like the existing JPY, are FAILED; no Goods or Inventory is created",
+        "TC-TST-SEED-003-035 (3) (a) applies when every candidate is deferred too: Offerings in JPY and USD with goods: null and karaoke: null are FAILED, not NOOP",
+        "TC-TST-SEED-003-035 (4) with no candidate the input is not read: a mixed input is NOOP (TST-SEED-003 (5))"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-TST-SEED-003-036",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-SEED-003",
+        "DB-SEED-002",
+        "BR-SAL-009",
+        "TST-SEED-003",
+        "TST-SEED-004",
+        "INF-SEED-004",
+        "INF-SEED-005",
+        "UCR-030-002"
+      ],
+      "system_invariant_ids": ["INV-010-09"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied; seedInitialData and the CLI run as app_migrator (tests/harness/db/initial-data.ts); synthetic values only (DB-SEED-006)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "TC-TST-SEED-003-036 a sales setting in another currency than the Event's existing ones is not created: FAILED, nothing written (DB-SEED-003 (b), DB-SEED-002, BR-SAL-009, TST-SEED-003 / 004, INF-SEED-004, INF-SEED-005, UCR-030-002)",
+        "TC-TST-SEED-003-036 (1) a USD Goods for an Event with JPY Offerings is FAILED; no Goods, no Inventory, no Audit Event, every existing column unchanged",
+        "TC-TST-SEED-003-036 (2) a USD Karaoke Sales Configuration for an Event with JPY Offerings is FAILED; no Configuration, Scope or Slot",
+        "TC-TST-SEED-003-036 (3) when the existing sales settings already have two currencies (JPY Offerings, a USD Goods), an input in JPY and an input in USD are both FAILED",
+        "TC-TST-SEED-003-036 (4) the existing currencies are read once, after the advisory lock and the counts, without a row lock, and nothing is inserted",
+        "TC-TST-SEED-003-036 (5) the CLI exits with 2 and prints one FAILED line with INITIAL_DATA_INPUT_INVALID; no input value and no currency reaches stdout or stderr",
+        "TC-TST-SEED-003-036 (6) a USD Karaoke Sales Configuration that exists beside JPY Offerings is read too: an input in JPY that creates a Goods is FAILED; no Goods, no Inventory"
+      ],
+      "expected_db_postconditions": [
+        "TC-TST-SEED-003-036 a sales setting in another currency than the Event's existing ones is not created: FAILED, nothing written (DB-SEED-003 (b), DB-SEED-002, BR-SAL-009, TST-SEED-003 / 004, INF-SEED-004, INF-SEED-005, UCR-030-002)",
+        "TC-TST-SEED-003-036 (1) a USD Goods for an Event with JPY Offerings is FAILED; no Goods, no Inventory, no Audit Event, every existing column unchanged",
+        "TC-TST-SEED-003-036 (2) a USD Karaoke Sales Configuration for an Event with JPY Offerings is FAILED; no Configuration, Scope or Slot",
+        "TC-TST-SEED-003-036 (3) when the existing sales settings already have two currencies (JPY Offerings, a USD Goods), an input in JPY and an input in USD are both FAILED",
+        "TC-TST-SEED-003-036 (4) the existing currencies are read once, after the advisory lock and the counts, without a row lock, and nothing is inserted",
+        "TC-TST-SEED-003-036 (5) the CLI exits with 2 and prints one FAILED line with INITIAL_DATA_INPUT_INVALID; no input value and no currency reaches stdout or stderr",
+        "TC-TST-SEED-003-036 (6) a USD Karaoke Sales Configuration that exists beside JPY Offerings is read too: an input in JPY that creates a Goods is FAILED; no Goods, no Inventory"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-TST-SEED-003-037",
+      "level": "DB",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "DB-SEED-003",
+        "DB-SEED-001",
+        "TST-SEED-003",
+        "TST-SEED-002",
+        "BR-SAL-009",
+        "UCR-030-002"
+      ],
+      "system_invariant_ids": ["INV-010-09"],
+      "api_operation_ids": [],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied; seedInitialData and the CLI run as app_migrator (tests/harness/db/initial-data.ts); synthetic values only (DB-SEED-006)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "TC-TST-SEED-003-037 (b) is not compared when there is nothing to compare or no sales setting to create, and the same currency is created (DB-SEED-003 (b), DB-SEED-001, TST-SEED-002 / 003, UCR-030-002)",
+        "TC-TST-SEED-003-037 (1) on an empty database the complete input in USD and, in a second case, in JPY is CREATED and the existing currencies are not read (this run creates the Event)",
+        "TC-TST-SEED-003-037 (2) with only deferred candidates a USD input for JPY Offerings is NOOP; the existing currencies are not read and nothing changes",
+        "TC-TST-SEED-003-037 (3) a run that creates only the Scopes and Slots does not compare: a USD input is CREATED beside JPY sales settings, which keep every column",
+        "TC-TST-SEED-003-037 (4) the same currency as the existing one is CREATED, after one read of the existing currencies before the first INSERT"
+      ],
+      "expected_db_postconditions": [
+        "TC-TST-SEED-003-037 (b) is not compared when there is nothing to compare or no sales setting to create, and the same currency is created (DB-SEED-003 (b), DB-SEED-001, TST-SEED-002 / 003, UCR-030-002)",
+        "TC-TST-SEED-003-037 (1) on an empty database the complete input in USD and, in a second case, in JPY is CREATED and the existing currencies are not read (this run creates the Event)",
+        "TC-TST-SEED-003-037 (2) with only deferred candidates a USD input for JPY Offerings is NOOP; the existing currencies are not read and nothing changes",
+        "TC-TST-SEED-003-037 (3) a run that creates only the Scopes and Slots does not compare: a USD input is CREATED beside JPY sales settings, which keep every column",
+        "TC-TST-SEED-003-037 (4) the same currency as the existing one is CREATED, after one read of the existing currencies before the first INSERT"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-046",
+      "level": "Integration",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-ENT-SALES-003",
+        "BR-SAL-009",
+        "DB-SEED-003",
+        "DB-SEED-002",
+        "INF-SEED-004",
+        "TST-SEED-003",
+        "UCR-030-002"
+      ],
+      "system_invariant_ids": ["INV-010-09"],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; written before the implementation (PR-L2-6 C1); seedInitialData runs as app_migrator (tests/harness/db/initial-data.ts) on a database whose events are reset per case; written before the fix (PR-L2-6, plan v1.16)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": [],
+      "expected_http": [200, 422],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-046 a currency change committed before the seed is seen by the seed (API-ADM-ENT-SALES-003, BR-SAL-009, DB-SEED-002 / 003, INF-SEED-004, TST-SEED-003, UCR-030-002)",
+        "TC-API-ADM-ENT-SALES-003-046 (a) after a PATCH to USD the seed of a JPY Goods and Karaoke is FAILED and writes nothing; the same command with every currency in USD is then CREATED and the Event has one currency",
+        "TC-API-ADM-ENT-SALES-003-046 (b) the other order: after the seed has created a JPY Goods, a PATCH to USD is 422 DOMAIN_RULE_VIOLATION and the Offering stays JPY"
+      ],
+      "expected_db_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-046 a currency change committed before the seed is seen by the seed (API-ADM-ENT-SALES-003, BR-SAL-009, DB-SEED-002 / 003, INF-SEED-004, TST-SEED-003, UCR-030-002)",
+        "TC-API-ADM-ENT-SALES-003-046 (a) after a PATCH to USD the seed of a JPY Goods and Karaoke is FAILED and writes nothing; the same command with every currency in USD is then CREATED and the Event has one currency",
+        "TC-API-ADM-ENT-SALES-003-046 (b) the other order: after the seed has created a JPY Goods, a PATCH to USD is 422 DOMAIN_RULE_VIOLATION and the Offering stays JPY"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-047",
+      "level": "Concurrency",
+      "suite": "db",
+      "upstream_rule_ids": [
+        "API-ADM-ENT-SALES-003",
+        "BR-SAL-009",
+        "DB-SEED-003",
+        "DB-SEED-002",
+        "TST-SEED-003",
+        "TST-CON-001",
+        "UCR-030-002"
+      ],
+      "system_invariant_ids": ["INV-010-09"],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository and routes as app_api_runtime over verified TLS (tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts); synthetic rows (reserved example.test addresses) written by the administrator connection; every result is read back on the administrator connection; seedInitialData runs as app_migrator (tests/harness/db/initial-data.ts) on a database whose events are reset per case; written before the fix (PR-L2-6, plan v1.16)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": "the PATCH is held inside its Offering UPDATE by a test barrier (an advisory lock the administrator holds, installOfferingUpdateBarrier) while it holds the seed advisory lock, and is let go only after pg_locks shows the seed waiting for it; no sleep, no random seed",
+      "fault_points": ["seed_advisory_lock_held", "FP.DB.INSIDE_STATEMENT"],
+      "expected_http": [200],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-047 the seed waits for the advisory lock a PATCH holds and then reads its currency (API-ADM-ENT-SALES-003, BR-SAL-009, DB-SEED-002 / 003, TST-SEED-003, TST-CON-001, UCR-030-002)",
+        "TC-API-ADM-ENT-SALES-003-047 while the PATCH to USD is held at a barrier in its Offering UPDATE the seed of a JPY Goods waits for that advisory lock; the PATCH is 200 and the seed is then FAILED, with no Goods, Inventory or seed Audit Event"
+      ],
+      "expected_db_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-047 the seed waits for the advisory lock a PATCH holds and then reads its currency (API-ADM-ENT-SALES-003, BR-SAL-009, DB-SEED-002 / 003, TST-SEED-003, TST-CON-001, UCR-030-002)",
+        "TC-API-ADM-ENT-SALES-003-047 while the PATCH to USD is held at a barrier in its Offering UPDATE the seed of a JPY Goods waits for that advisory lock; the PATCH is 200 and the seed is then FAILED, with no Goods, Inventory or seed Audit Event"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-048",
+      "level": "Reliability",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "REL-DB-006", "REL-TMO-003", "API-IDM-004"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository (and, in 049, the routes; tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts) as app_api_runtime; synthetic rows (reserved example.test addresses) written by the administrator connection over verified TLS; every result is read back on the administrator connection; the COMMIT answer is lost by tests/harness/db/commit-proxy.ts (drop_ack, drop_request, delay_ack past the 8 s deadline) on a plain local pool of app_api_runtime; written before the fix (PR-L2-6, plan v1.17)",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK"],
+      "expected_http": null,
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-048 a refusal whose empty COMMIT loses its answer, or meets the transaction deadline, is still answered as that refusal; a success, a NOOP and a replay stay commit_unknown (API-ADM-ENT-SALES-003, REL-DB-006, REL-TMO-003, API-IDM-004)",
+        "TC-API-ADM-ENT-SALES-003-048 (a) (not_found / stale / rule_violation capacity, period, currency / reused) the COMMIT answer is lost: the repository answers the refusal, not commit_unknown; the Offering, the replay records and the Audit Events are as they were",
+        "TC-API-ADM-ENT-SALES-003-048 (b) the COMMIT never reaches the server: a stale update is still answered stale; nothing changes",
+        "TC-API-ADM-ENT-SALES-003-048 (c) the 8 s transaction deadline falls while the COMMIT of a stale update is in flight: it is still answered stale; nothing changes",
+        "TC-API-ADM-ENT-SALES-003-048 (d) control: a request that changes nothing and a replay whose COMMIT answer is lost stay commit_unknown; one record and one Audit Event each"
+      ],
+      "expected_db_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-048 a refusal whose empty COMMIT loses its answer, or meets the transaction deadline, is still answered as that refusal; a success, a NOOP and a replay stay commit_unknown (API-ADM-ENT-SALES-003, REL-DB-006, REL-TMO-003, API-IDM-004)",
+        "TC-API-ADM-ENT-SALES-003-048 (a) (not_found / stale / rule_violation capacity, period, currency / reused) the COMMIT answer is lost: the repository answers the refusal, not commit_unknown; the Offering, the replay records and the Audit Events are as they were",
+        "TC-API-ADM-ENT-SALES-003-048 (b) the COMMIT never reaches the server: a stale update is still answered stale; nothing changes",
+        "TC-API-ADM-ENT-SALES-003-048 (c) the 8 s transaction deadline falls while the COMMIT of a stale update is in flight: it is still answered stale; nothing changes",
+        "TC-API-ADM-ENT-SALES-003-048 (d) control: a request that changes nothing and a replay whose COMMIT answer is lost stay commit_unknown; one record and one Audit Event each"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
+    },
+    {
+      "test_case_id": "TC-API-ADM-ENT-SALES-003-049",
+      "level": "Reliability",
+      "suite": "db",
+      "upstream_rule_ids": ["API-ADM-ENT-SALES-003", "SPEC-160-36.3", "OBS-AUD-012", "REL-DB-006"],
+      "system_invariant_ids": [],
+      "api_operation_ids": ["API-ADM-ENT-SALES-003"],
+      "db_constraint_names": [],
+      "preconditions": "Independent real PG17 database with every migration applied by app_migrator (TEST_DATABASE_URL, TEST_DATABASE_CA; fails, never skips, without them); the Offering repository (and, in 049, the routes; tests/harness/api/entry-sales-rig.ts salesDbApp, tests/harness/db/entry-sales-fixtures.ts) as app_api_runtime; synthetic rows (reserved example.test addresses) written by the administrator connection over verified TLS; every result is read back on the administrator connection; the COMMIT answer is lost by tests/harness/db/commit-proxy.ts (drop_ack) on a plain local pool of app_api_runtime; written before the fix (PR-L2-6, plan v1.17); only the store's update goes through the proxy; the denial Audit Event and the reads use the healthy runtime pool",
+      "fixture_ids": [],
+      "clock_instant": null,
+      "concurrency_seed": null,
+      "fault_points": ["FP.DB.AFTER_COMMIT_SENT_BEFORE_ACK"],
+      "expected_http": [409, 422, 404, 503],
+      "expected_domain_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-049 over HTTP a refusal whose empty COMMIT loses its answer is its 409 / 422 / 404 and writes its denial Audit Event as usual; a change stays 503 (API-ADM-ENT-SALES-003, SPEC-160 §36.3, OBS-AUD-012, REL-DB-006)",
+        "TC-API-ADM-ENT-SALES-003-049 (a) a stale expected_updated_at is 409 STATE_CONFLICT with one REJECTED Audit Event, no record and no write failure; the same key is judged again on a healthy pool",
+        "TC-API-ADM-ENT-SALES-003-049 (b) a capacity below the held quantity is 422 DOMAIN_RULE_VIOLATION with one REJECTED Audit Event with the four counters, no record and no write failure",
+        "TC-API-ADM-ENT-SALES-003-049 (c) an unknown offering_ref is 404 RESOURCE_NOT_FOUND with no Audit Event and no record",
+        "TC-API-ADM-ENT-SALES-003-049 (d) the same key with another body is 409 IDEMPOTENCY_KEY_REUSED; the COMMITTED Audit Event of the first request stays the only one",
+        "TC-API-ADM-ENT-SALES-003-049 (e) control: a change whose COMMIT answer is lost is 503 DATABASE_TEMPORARY_FAILURE; the commit was durable (one COMMITTED Audit Event, no REJECTED) and no write failure is logged or counted"
+      ],
+      "expected_db_postconditions": [
+        "TC-API-ADM-ENT-SALES-003-049 over HTTP a refusal whose empty COMMIT loses its answer is its 409 / 422 / 404 and writes its denial Audit Event as usual; a change stays 503 (API-ADM-ENT-SALES-003, SPEC-160 §36.3, OBS-AUD-012, REL-DB-006)",
+        "TC-API-ADM-ENT-SALES-003-049 (a) a stale expected_updated_at is 409 STATE_CONFLICT with one REJECTED Audit Event, no record and no write failure; the same key is judged again on a healthy pool",
+        "TC-API-ADM-ENT-SALES-003-049 (b) a capacity below the held quantity is 422 DOMAIN_RULE_VIOLATION with one REJECTED Audit Event with the four counters, no record and no write failure",
+        "TC-API-ADM-ENT-SALES-003-049 (c) an unknown offering_ref is 404 RESOURCE_NOT_FOUND with no Audit Event and no record",
+        "TC-API-ADM-ENT-SALES-003-049 (d) the same key with another body is 409 IDEMPOTENCY_KEY_REUSED; the COMMITTED Audit Event of the first request stays the only one",
+        "TC-API-ADM-ENT-SALES-003-049 (e) control: a change whose COMMIT answer is lost is 503 DATABASE_TEMPORARY_FAILURE; the commit was durable (one COMMITTED Audit Event, no REJECTED) and no write failure is logged or counted"
+      ],
+      "expected_provider_postconditions": [],
+      "expected_observability": [],
+      "sensitivity_class": "synthetic",
+      "critical": true
     },
     {
       "test_case_id": "TC-SEC-DB-001-021",

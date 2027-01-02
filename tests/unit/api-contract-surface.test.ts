@@ -277,14 +277,20 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
   // summary schema stays internal (the builder validates the response with it). AppType carries POST /api/v1/admin/role-assignments and
   // POST /api/v1/admin/role-assignments/:role_assignment_ref/deactivate (the expectTypeOf lines below). These expectations changed by
   // the specification (SPEC-110 §48), not by the implementation.
+  // PR-L2-6: API-ADM-ENT-SALES-001 / 002 / 003 add createAdminSalesRpc, entryOfferingListQuerySchema, entryOfferingListResponseSchema,
+  // entryOfferingRefParamSchema and entryOfferingUpdateRequestSchema (plan C4; fifty-seven). The item schema stays internal
+  // (the builder validates the responses with it); the detail schema is exported for the pre-commit response check (plan v1.9;
+  // fifty-eight). AppType carries GET /api/v1/admin/entry-offerings, GET and PATCH
+  // /api/v1/admin/entry-offerings/:offering_ref (the expectTypeOf lines below).
   // PR-GK-5: API-PUB-006..009 (SPEC-110 section 26.3, UCR-110-029) add publicBusinessDateParamSchema, slotRefParamSchema and the
   // five Karaoke response schemas (publicKaraokeSalesSchema, publicKaraokeBucketListSchema, publicKaraokeSlotSchema,
   // publicKaraokeSlotListSchema, publicKaraokeSlotDetailSchema) to the runtime surface (fifty-nine) and the four Karaoke
   // routes to the public read builder (after API-PUB-011). These expectations changed by the specification (仕様による変更).
   // PR-L2-5-0: SPEC-110 §46.1 (UCR-110-027) adds expectedUpdatedAtSchema, publicationCommandRequestSchema and
-  // publicContentTextSchema, the shared request parts of the public content administration (sixty-two with the seven of PR-GK-5).
+  // publicContentTextSchema, the shared request parts of the public content administration. These expectations changed by the
+  // specification, not by the implementation.
   // PR-L2-5d-1: API-ADM-CNT-017 / 018 (SPEC-110 §47.1, §48.3.13) add createAdminSponsorLogosRpc, adminSponsorLogoDetailSchema,
-  // sponsorLogoListQuerySchema, adminSponsorLogoListResponseSchema and sponsorLogoRefParamSchema (plan C4; sixty-seven; v1.4 renamed the
+  // sponsorLogoListQuerySchema, adminSponsorLogoListResponseSchema and sponsorLogoRefParamSchema (plan C4; v1.4 renamed the
   // two response schemas, API-ADM-READ-004). The request schemas of
   // API-ADM-CNT-019 / 020 / 021 are added by PR-L2-5d-2 / 5d-3. AppType carries GET /api/v1/admin/sponsor-logos and
   // GET /api/v1/admin/sponsor-logos/:logo_ref (the expectTypeOf lines below). These expectations changed by the specification
@@ -300,32 +306,38 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
   // PR-L2-5d-2: API-ADM-CNT-019 / 020 (SPEC-110 §47.1, UCR-110-032) add sponsorLogoCreateRequestSchema and
   // sponsorLogoUpdateRequestSchema (seventy-seven), and the Sponsor Logo builder mounts POST and PATCH (the case below). These
   // expectations changed by the specification, not by the implementation.
+  // Together: fifty-two + six (PR-L2-6) + seven (PR-GK-5) + three (PR-L2-5-0) + five (PR-L2-5d-1) + four (PR-L2-5c-1) + four
+  // (PR-L2-5a) = eighty-one; with the six of PR-L2-5b-1, eighty-seven; with the two of PR-L2-5c-2, eighty-nine; with the two of PR-L2-5d-2, ninety-one;
+  // with the two of PR-L2-5b-2, ninety-three; with the one of PR-L2-5d-3, ninety-four.
   // PR-L2-5b-1: API-ADM-CNT-003 / 004 (SPEC-110 §46, §48.3.9) add createAdminFaqsRpc, faqListQuerySchema, faqRefParamSchema,
-  // adminFaqListItemSchema, adminFaqDetailSchema and adminFaqListResponseSchema (eighty-one with the five of PR-L2-5d-1, the four of PR-L2-5c-1 and the four of PR-L2-5a) and the
+  // adminFaqListItemSchema, adminFaqDetailSchema and adminFaqListResponseSchema (eighty-one, without PR-L2-6, with the five of PR-L2-5d-1, the four of PR-L2-5c-1 and the four of PR-L2-5a) and the
   // two FAQ reads to AppType. These expectations changed by the specification (two new Operations), not by the implementation.
   // PR-L2-5c-2: API-ADM-CNT-011 / 012 (SPEC-110 §46, §46.1) add adminAnnouncementCreateRequestSchema and
-  // adminAnnouncementUpdateRequestSchema (eighty-three). AppType carries POST /api/v1/admin/announcements and PATCH
+  // adminAnnouncementUpdateRequestSchema (eighty-three without PR-L2-6; eighty-nine with the six of PR-L2-6). AppType carries POST /api/v1/admin/announcements and PATCH
   // /api/v1/admin/announcements/:announcement_ref. These expectations changed by the specification (new Operations), not by the
   // implementation.
-  // PR-L2-5d-2: the two request schemas of API-ADM-CNT-019 / 020 make eighty-five.
+  // PR-L2-5d-2: the two request schemas of API-ADM-CNT-019 / 020 make eighty-five without PR-L2-6; with the six of PR-L2-6,
+  // ninety-one.
   // PR-L2-5b-2: API-ADM-CNT-005 / 006 (SPEC-110 §46, §46.1) add adminFaqCreateRequestSchema and adminFaqUpdateRequestSchema
-  // (eighty-seven). AppType carries POST /api/v1/admin/faqs and PATCH /api/v1/admin/faqs/:faq_ref. These expectations changed
-  // by the specification (new Operations), not by the implementation.
+  // (eighty-seven without PR-L2-6; ninety-three with the six of PR-L2-6). AppType carries POST /api/v1/admin/faqs and PATCH
+  // /api/v1/admin/faqs/:faq_ref. These expectations changed by the specification (new Operations), not by the implementation.
   // PR-L2-5c-3: API-ADM-CNT-013 / 014 / 016 (SPEC-110 §46, §46.1) add no runtime value (the body is
-  // publicationCommandRequestSchema, exported since PR-L2-5-0; still eighty-seven). AppType carries POST
-  // /api/v1/admin/announcements/:announcement_ref/publish, /archive and /restore-draft (the expectTypeOf lines below). These
-  // expectations changed by the specification (new Operations), not by the implementation.
-  // PR-L2-5b-3: API-ADM-CNT-007 / 008 / 015 (SPEC-110 §46, §46.1) add no runtime value (still eighty-seven). AppType carries
-  // POST /api/v1/admin/faqs/:faq_ref/publish, /archive and /restore-draft (the expectTypeOf lines below). These expectations
-  // changed by the specification (new Operations), not by the implementation.
-  // PR-L2-5d-3: sponsorLogoPublicationRequestSchema of API-ADM-CNT-021 (SPEC-110 §47.1) makes eighty-eight.
+  // publicationCommandRequestSchema, exported since PR-L2-5-0; still eighty-seven without PR-L2-6, ninety-three with it). AppType
+  // carries POST /api/v1/admin/announcements/:announcement_ref/publish, /archive and /restore-draft (the expectTypeOf lines below).
+  // These expectations changed by the specification (new Operations), not by the implementation.
+  // PR-L2-5b-3: API-ADM-CNT-007 / 008 / 015 (SPEC-110 §46, §46.1) add no runtime value (still eighty-seven without PR-L2-6,
+  // ninety-three with it). AppType carries POST /api/v1/admin/faqs/:faq_ref/publish, /archive and /restore-draft (the expectTypeOf
+  // lines below). These expectations changed by the specification (new Operations), not by the implementation.
+  // PR-L2-5d-3: sponsorLogoPublicationRequestSchema of API-ADM-CNT-021 (SPEC-110 §47.1) makes eighty-eight without PR-L2-6,
+  // ninety-four with it.
   // PR-L1-5b: API-TKT-001 / 002 (SPEC-110 §33, UCR-110-034) add createSelfEntryTicketsRpc, entryTicketListQuerySchema,
-  // entryTicketListResponseSchema, entryTicketDetailResponseSchema and ticketRefParamSchema (ninety-three) and the two
-  // Entry Ticket reads to AppType. These expectations changed by the specification (仕様による変更), not by the
-  // implementation.
-  // PR-L1-5c: API-TKT-003 (SPEC-110 §33, UCR-110-035) adds entryTicketQrResponseSchema (ninety-four), the `qr` entry of
-  // createSelfEntryTicketsRpc and the QR read to AppType. These expectations changed by the specification.
-  it("exports exactly the ninety-four runtime values", async () => {
+  // entryTicketListResponseSchema, entryTicketDetailResponseSchema and ticketRefParamSchema (ninety-three without PR-L2-6,
+  // ninety-nine with it) and the two Entry Ticket reads to AppType. These expectations changed by the specification
+  // (仕様による変更), not by the implementation.
+  // PR-L1-5c: API-TKT-003 (SPEC-110 §33, UCR-110-035) adds entryTicketQrResponseSchema (ninety-four without PR-L2-6, one
+  // hundred with it), the `qr` entry of createSelfEntryTicketsRpc and the QR read to AppType. These expectations changed by
+  // the specification.
+  it("exports exactly the one hundred runtime values", async () => {
     const surface = await import("@off-r39x/api-contract");
     expect(Object.keys(surface).sort()).toEqual([
       "adminAnnouncementCreateRequestSchema",
@@ -352,6 +364,7 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "createAdminEventRpc",
       "createAdminFaqsRpc",
       "createAdminRolesRpc",
+      "createAdminSalesRpc",
       "createAdminSponsorLogosRpc",
       "createPublicReadRpc",
       "createPublicRpc",
@@ -364,6 +377,11 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
       "createSelfPurchaseStartRpc",
       "currentProfileSchema",
       "emptyPublicQuerySchema",
+      "entryOfferingDetailSchema",
+      "entryOfferingListQuerySchema",
+      "entryOfferingListResponseSchema",
+      "entryOfferingRefParamSchema",
+      "entryOfferingUpdateRequestSchema",
       "entryPurchaseRequestSchema",
       "entryPurchaseResponseSchema",
       "entryTicketDetailResponseSchema",
@@ -538,6 +556,10 @@ describe("TC-DEV-API-002-001 public surface of @off-r39x/api-contract", () => {
     expectTypeOf(
       client.api.v1.admin["role-assignments"][":role_assignment_ref"].deactivate.$post,
     ).toBeFunction();
+    // PR-L2-6: API-ADM-ENT-SALES-001, 002 and 003 are part of AppType.
+    expectTypeOf(client.api.v1.admin["entry-offerings"].$get).toBeFunction();
+    expectTypeOf(client.api.v1.admin["entry-offerings"][":offering_ref"].$get).toBeFunction();
+    expectTypeOf(client.api.v1.admin["entry-offerings"][":offering_ref"].$patch).toBeFunction();
     // PR-L2-5d-1: API-ADM-CNT-017 and API-ADM-CNT-018 are part of AppType.
     expectTypeOf(client.api.v1.admin["sponsor-logos"].$get).toBeFunction();
     expectTypeOf(client.api.v1.admin["sponsor-logos"][":logo_ref"].$get).toBeFunction();

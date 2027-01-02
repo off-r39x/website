@@ -293,6 +293,25 @@ export const ROUTES: readonly RouteRegistration[] = Object.freeze([
   },
   {
     method: "GET",
+    path: "/api/v1/admin/entry-offerings",
+    operationId: "API-ADM-ENT-SALES-001",
+    rateLimitClass: "self_read",
+  },
+  {
+    method: "GET",
+    path: "/api/v1/admin/entry-offerings/:offering_ref",
+    operationId: "API-ADM-ENT-SALES-002",
+    rateLimitClass: "self_read",
+  },
+  {
+    method: "PATCH",
+    path: "/api/v1/admin/entry-offerings/:offering_ref",
+    operationId: "API-ADM-ENT-SALES-003",
+    rateLimitClass: "admin_mutation",
+    resourceReferences: Object.freeze(["offering_ref"] as const),
+  },
+  {
+    method: "GET",
     path: "/api/v1/admin/event",
     operationId: "API-ADM-CNT-001",
     rateLimitClass: "self_read",
